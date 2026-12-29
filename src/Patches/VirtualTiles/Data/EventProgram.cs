@@ -212,10 +212,20 @@ internal sealed partial class VirtualFloorStore
         }
         int cmdCount = commands.Count;
         if (prep.Capacity < cmdCount) prep.Capacity = cmdCount;
-        for (int i = 0; i < cmdCount; i++) prep.Add(i);
         // The rows already come in floor order unless a repetition or background image follows them.
-        for (int i = 1; i < cmdCount; i++)
-            if (commands[prep[i - 1]].FloorId > commands[prep[i]].FloorId) { prep.Sort(PrepOrder); break; }
+        int sorted = 1;
+        while (sorted < cmdCount && commands[sorted - 1].FloorId <= commands[sorted].FloorId) sorted++;
+        if (sorted >= cmdCount) for (int i = 0; i < cmdCount; i++) prep.Add(i);
+        else
+        {
+            // Count the commands of every floor. Those of one floor keep their order.
+            var places = new int[Count + 1];
+            for (int i = 0; i < cmdCount; i++) places[commands[i].FloorId + 1]++;
+            for (int i = 1; i < Count; i++) places[i] += places[i - 1];
+            var order = new int[cmdCount];
+            for (int i = 0; i < cmdCount; i++) order[places[commands[i].FloorId]++] = i;
+            prep.AddRange(order);
+        }
         HashSet<int> inputCommands = null;
         if (hasInputEvents)
         {

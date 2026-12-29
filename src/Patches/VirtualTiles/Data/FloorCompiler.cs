@@ -419,9 +419,18 @@ internal sealed partial class VirtualFloorStore
 
     internal void Seal()
     {
-        // Charts list their events by floor, so there is usually nothing to sort.
-        for (int i = 1; i < rows.Count; i++)
-            if (Order(rows[i - 1], rows[i]) > 0) { rows.Sort(Order); return; }
+        // Charts list their events by floor, after the twirls and before the migrated pauses. Merge those few parts.
+        for (int i = 1, merges = 0; i < rows.Count; i++)
+        {
+            if (Order(rows[i - 1], rows[i]) <= 0) continue;
+            if (++merges > 3) { rows.Sort(Order); return; }
+            var head = rows.GetRange(0, i);
+            int end = i + 1, next = i, to = 0;
+            while (end < rows.Count && Order(rows[end - 1], rows[end]) <= 0) end++;
+            for (int a = 0; a < head.Count;)
+                rows[to++] = next < end && Order(rows[next], head[a]) < 0 ? rows[next++] : head[a++];
+            i = end - 1;
+        }
     }
 
     // Pauses that the version migration adds share one ordinal. The index keeps them in chart order.
