@@ -42,15 +42,27 @@ internal static class CacheWriter
         var raw = texture.GetRawTextureData<byte>();
         bool packed = texture.format == TextureFormat.DXT5;
         long minimum = packed ? Smallest / 4 : Smallest;
-        if (raw.Length < minimum || !file.Exists || file.Length != length || copied + raw.Length > Budget) return;
-        var pixels = Marshal.AllocHGlobal(raw.Length);
-        Buffer.MemoryCopy(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(raw), (void*)pixels, raw.Length, raw.Length);
+        if (raw.Length < minimum || !file.Exists || file.Length != length) return;
         lock (queue)
         {
+            if (copied + raw.Length > Budget) return;
             copied += raw.Length;
-            Enqueue(new TexturePrefetch.Image { Path = path, Length = length, Time = file.LastWriteTimeUtc.Ticks,
-                Width = texture.width, Height = texture.height, Format = texture.format, Packed = packed, Pixels = pixels,
-                Padded = packed && request is { Padded: true }, Use = request?.Use ?? default });
+        }
+        IntPtr pixels = IntPtr.Zero;
+        try
+        {
+            pixels = Marshal.AllocHGlobal(raw.Length);
+            Buffer.MemoryCopy(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(raw), (void*)pixels, raw.Length, raw.Length);
+            lock (queue)
+                Enqueue(new TexturePrefetch.Image { Path = path, Length = length, Time = file.LastWriteTimeUtc.Ticks,
+                    Width = texture.width, Height = texture.height, Format = texture.format, Packed = packed, Pixels = pixels,
+                    Padded = packed && request is { Padded: true }, Use = request?.Use ?? default });
+        }
+        catch
+        {
+            if (pixels != IntPtr.Zero) Marshal.FreeHGlobal(pixels);
+            lock (queue) copied -= raw.Length;
+            throw;
         }
     }
 
@@ -99,9 +111,12 @@ internal static class CacheWriter
 
     private static readonly AccessTools.FieldRef<scrController> controller =
         AccessTools.StaticFieldRefAccess<scrController>(AccessTools.Field(typeof(scrController), "_instance"));
+    private static readonly AccessTools.FieldRef<UnityEngine.Object, IntPtr> cachedPtr =
+        AccessTools.FieldRefAccess<UnityEngine.Object, IntPtr>("m_CachedPtr");
 
-    // A level that the stock loader took over has no virtual runtime. These only read fields, which any thread may do.
-    private static bool Playing => VirtualTileRuntime.Running || controller() is { gameworld: true, paused: false } level && level;
+    // Reads managed fields directly to avoid calling UnityEngine.Object.op_Implicit off the main thread.
+    private static bool Playing => VirtualTileRuntime.Running ||
+        controller() is { gameworld: true, paused: false } level && Volatile.Read(ref cachedPtr(level)) != IntPtr.Zero;
 
     private static void Run()
     {

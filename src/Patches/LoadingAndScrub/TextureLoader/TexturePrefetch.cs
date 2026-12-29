@@ -829,10 +829,11 @@ internal sealed class TexturePrefetch
         int dstW = pads ? PaddedImages.Side(w, repeats) : (w | h) % 4 == 0 ? w : BlockCodec.Align4(w);
         int dstH = pads ? PaddedImages.Side(h, repeats) : (w | h) % 4 == 0 ? h : BlockCodec.Align4(h);
         int blockSize = dstW * dstH;
-        IntPtr src = Marshal.AllocHGlobal((IntPtr)((long)Math.Max(w, dstW) * Math.Max(h, dstH) * step));
-        IntPtr dst = Marshal.AllocHGlobal(blockSize);
+        IntPtr src = IntPtr.Zero, dst = IntPtr.Zero;
         try
         {
+            src = Marshal.AllocHGlobal((IntPtr)((long)Math.Max(w, dstW) * Math.Max(h, dstH) * step));
+            dst = Marshal.AllocHGlobal(blockSize);
             Buffer.MemoryCopy(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(raw), (void*)src, rawBytes, rawBytes);
             if (format == TextureFormat.ARGB32)
             {
@@ -849,8 +850,8 @@ internal sealed class TexturePrefetch
         }
         finally
         {
-            Marshal.FreeHGlobal(dst);
-            Marshal.FreeHGlobal(src);
+            if (dst != IntPtr.Zero) Marshal.FreeHGlobal(dst);
+            if (src != IntPtr.Zero) Marshal.FreeHGlobal(src);
         }
     }
 

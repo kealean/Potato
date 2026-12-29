@@ -53,6 +53,7 @@ internal static class PaddedImages
     // Textures that went away without their CustomSprite.
     internal static void Trim()
     {
+        if (images.Count == 0) return;
         List<int> gone = null;
         foreach (var pair in images)
             if (!Resources.InstanceIDIsValid(pair.Key)) (gone ??= new()).Add(pair.Key);

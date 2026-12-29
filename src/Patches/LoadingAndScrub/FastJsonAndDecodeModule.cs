@@ -405,7 +405,7 @@ public sealed class FastJsonAndDecodeModule : IPotatoModule
     [ThreadStatic] private static int depth;
     [ThreadStatic] private static Dictionary<(TextureManager, string, bool), (string path, int size, bool internalAsset, DateTime time, object asset)> stamps;
 
-    private static void Invalidate() { stamps?.Clear(); LigatureRecords.Prune(); }
+    private static void Invalidate() { stamps?.Clear(); LigatureRecords.Prune(); PaddedImages.Trim(); }
     // Nested loads and forced reloads both start a fresh probe window.
     private static void BeginLoad() { depth++; Invalidate(); }
     private static void EndLoad() { depth--; Invalidate(); }
