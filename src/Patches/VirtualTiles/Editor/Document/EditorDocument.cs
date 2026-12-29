@@ -154,15 +154,13 @@ internal sealed partial class EditorDocument
         return 0;
     }
 
-    private readonly byte[] activeTypes = new byte[256];
+    // Another mod's decoder may write to what it is given.
+    private static bool Lends => RenderGuard.Exclusive(HarmonyLib.AccessTools.DeclaredMethod(typeof(ffxMoveDecorationsPlus), "Decode"));
 
-    private void BindRows(State s, int start, bool play)
+    private static void BindRows(VirtualFloorStore store, State s, int start, bool play, bool lend, Func<LevelEvent, LevelEvent> copier)
     {
-        Store.BeginRows(start, play);
-        Array.Clear(activeTypes, 0, activeTypes.Length);
-        // Another mod's decoder may write to what it is given.
-        bool lend = play && RenderGuard.Exclusive(HarmonyLib.AccessTools.DeclaredMethod(typeof(ffxMoveDecorationsPlus), "Decode"));
-        var copier = play ? EventData.Copier() : null;
+        store.BeginRows(start, play);
+        var activeTypes = new byte[256];
         for (int i = s.Locate(start); i < s.Pages.Count; i++)
         {
             var p = s.Pages[i];
@@ -172,7 +170,7 @@ internal sealed partial class EditorDocument
                 int word = j >> 6, shift = j & 63;
                 ulong bits = p.Bits[word] >> shift;
                 if (shift != 0 && word + 1 < p.Bits.Length) bits |= p.Bits[word + 1] << (64 - shift);
-                if (bits != 0) Store.EditorBits(first + j, bits);
+                if (bits != 0) store.EditorBits(first + j, bits);
             }
             foreach (var row in p.Rows)
             {
@@ -191,7 +189,7 @@ internal sealed partial class EditorDocument
                 }
                 int floor = first + row.Floor;
                 bool borrowed = play && row.Type is not (E.Twirl or E.PositionTrack);
-                Store.EditorAction(floor, borrowed ? PlayCopy(row, floor, lend, copier) :
+                store.EditorAction(floor, borrowed ? PlayCopy(row, floor, lend, copier) :
                     outline?.floor == floor ? outline : row.Value);
             }
         }
@@ -210,8 +208,15 @@ internal sealed partial class EditorDocument
 
     private void Prepare(State s, int start, bool play, Dirty mask)
     {
-        Store.ResizeEditor(s.Count, play);
-        Store.LegacyPath = s.LegacyPath;
+        Prepare(Store, s, current, start, play, play && Lends, play ? EventData.Copier() : null, mask);
+        if (start == 0) Store.SetDefaults(Facade);
+    }
+
+    private static void Prepare(VirtualFloorStore store, State s, State current, int start, bool play, bool lend,
+        Func<LevelEvent, LevelEvent> copier, Dirty mask)
+    {
+        store.ResizeEditor(s.Count, play);
+        store.LegacyPath = s.LegacyPath;
         if ((mask & Dirty.Path) != 0)
         {
             for (int i = s.Locate(start); i < s.Pages.Count; i++)
@@ -220,11 +225,10 @@ internal sealed partial class EditorDocument
                 if (s.Count == current.Count && i < current.Pages.Count && p == current.Pages[i] &&
                     current.First[i] == s.First[i] && s != current) continue;
                 int skip = i == 0 ? 1 : 0;
-                Array.Copy(p.Angles, skip, Store.AngleBuffer, s.First[i] + skip - 1, p.Length - skip);
+                Array.Copy(p.Angles, skip, store.AngleBuffer, s.First[i] + skip - 1, p.Length - skip);
             }
         }
-        if ((mask & Dirty.Program) != 0) BindRows(s, start, play);
-        if (start == 0) Store.SetDefaults(Facade);
+        if ((mask & Dirty.Program) != 0) BindRows(store, s, start, play, lend, copier);
     }
 
     private Task Compute(int start, EditorClock clock, CancellationToken token)
@@ -373,6 +377,22 @@ internal sealed partial class EditorDocument
             {
                 running.GetAwaiter().GetResult();
                 token.ThrowIfCancellationRequested();
+            }
+            catch (Exception ex) { error = ex; }
+        }
+        if (error == null)
+        {
+            // The rest of that work takes no longer than starting again.
+            if (play)
+                while (!token.IsCancellationRequested && Preparing(clock))
+                {
+                    TexturePrefetch.PumpFrame();
+                    yield return null;
+                }
+            try
+            {
+                if (play) TakeAhead(true);
+                token.ThrowIfCancellationRequested();
                 // Selecting a tile raises the revision too. The state is only replaced by an edit.
                 if (play && !Store.RestoreProgram(StateId, clock, PlayFilter))
                 {
@@ -399,6 +419,7 @@ internal sealed partial class EditorDocument
             try { running.GetAwaiter().GetResult(); }
             catch (Exception) when (running.IsCanceled || running.IsFaulted) { }
         }
+        StopAhead();
         Store?.Dispose();
         current = null; clipboard = null; Facade = null; shown = null;
         extensions = null; undo.Clear(); redo.Clear();

@@ -14,7 +14,7 @@ internal sealed partial class DecoStore
 {
     private sealed class EditLease
     {
-        internal scrVisualDecoration Image;
+        internal scrDecoration Image;
         internal int Used;
         internal bool Preview; // The batch cannot draw the uncommitted value, so the object does.
     }
@@ -27,11 +27,11 @@ internal sealed partial class DecoStore
         AccessTools.FieldRefAccess<PropertyControl_DecorationsList, bool>("forceLockAll");
     private readonly Dictionary<int, EditLease> edits = new();
     private readonly List<int> expired = new();
-    private scrVisualDecoration row;
+    private scrDecoration row, objectRow;
 
     internal int EditCount => edits.Count;
     private static PropertyControl_DecorationsList List => ADOBase.editor ? ADOBase.editor.propertyControlDecorationsList : null;
-    private static bool HideAll => List is { } list && list && hideAll(list);
+    private static bool HideAll => given is { } known ? known.HideAll : List is { } list && list && hideAll(list);
     private static bool LockAll => List is { } list && list && lockAll(list);
     // Publish restores the selection while the session is still returning.
     internal static bool Editing => EditorSession.Current is
@@ -59,10 +59,14 @@ internal sealed partial class DecoStore
         return edits[id] = lease;
     }
 
-    private static void Render(scrVisualDecoration d, bool visible) =>
-        d.spriteRenderer.forceRenderingOff = d.meshRenderer.forceRenderingOff = !visible;
+    private static void Render(scrDecoration d, bool visible)
+    {
+        if (d is scrVisualDecoration image) image.spriteRenderer.forceRenderingOff = image.meshRenderer.forceRenderingOff = !visible;
+        // The borders are not under the floor.
+        else foreach (var renderer in d.childTransform.GetComponentsInChildren<Renderer>(true)) renderer.forceRenderingOff = !visible;
+    }
 
-    private static void Force(scrVisualDecoration d, LevelEvent e)
+    private static void Force(scrDecoration d, LevelEvent e)
     {
         d.forceHide = HideAll;
         d.forceLock = LockAll;
@@ -70,13 +74,14 @@ internal sealed partial class DecoStore
     }
 
     // Manager lists contain only native rows, in document order.
-    private scrVisualDecoration Configure(LevelEvent e, scrVisualDecoration d)
+    private scrDecoration Configure(LevelEvent e, scrDecoration d)
     {
         var all = manager.allDecorations;
         int end = all.Count;
         bool previous = creating;
         creating = true;
-        replayFile = e.GetString("decorationImage");
+        string file = e.eventType == LevelEventType.AddDecoration ? e.GetString("decorationImage") : null;
+        replayFile = file;
         try
         {
             if (d)
@@ -87,9 +92,9 @@ internal sealed partial class DecoStore
             else
             {
                 manager.CreateDecoration(e, out _);
-                d = all.Count == end + 1 ? all[end] as scrVisualDecoration : null;
+                d = all.Count == end + 1 && all[end] is scrVisualDecoration or scrObjectDecoration ? all[end] : null;
                 if (all.Count > end) all.RemoveRange(end, all.Count - end);
-                if (d is null) throw new InvalidOperationException("Decoration prefab did not produce an image");
+                if (d is null) throw new InvalidOperationException("Decoration prefab did not produce its object");
             }
         }
         finally { creating = previous; replayFile = null; }
@@ -100,10 +105,11 @@ internal sealed partial class DecoStore
             if (manager.hitboxEventTagDecorations.TryGetValue(tag, out var hit) && hit.Remove(d) && hit.Count == 0)
                 manager.hitboxEventTagDecorations.Remove(tag);
         if (d.activeCollider is not null) manager.hitboxCollidersToDecorations.Remove(d.activeCollider);
-        if (e.GetString("decorationImage") is { Length: > 0 } file && textures(manager).TryGetValue(file, out var shared)) shared.Remove(d);
+        if (d is scrVisualDecoration image && !string.IsNullOrEmpty(file) && textures(manager).TryGetValue(file, out var shared)) shared.Remove(image);
         DecorationRuntimeFastPathModule.InvalidateTags();
         // Picking uses the drawn quads. The object stays active because stock walks up from it.
         if (d.editorCollider) d.editorCollider.enabled = false;
+        if (d is scrObjectDecoration { polygonCollider: { } shape }) shape.enabled = false;
         return d;
     }
 
@@ -138,7 +144,7 @@ internal sealed partial class DecoStore
         expired.Clear();
     }
 
-    private static void Discard(scrVisualDecoration d)
+    private static void Discard(scrDecoration d)
     {
         if (!d) return;
         d.gameObject.SetActive(false);
@@ -179,6 +185,19 @@ internal sealed partial class DecoStore
         lease.Image.ShowHitboxBorders(true);
         ref var old = ref states[id];
         var next = new DecoState { Source = e, CanSwap = old.CanSwap };
+        if (old.External)
+        {
+            next.External = true;
+            bool simple = objects?[id] != null && FloorObject.Supports(e);
+            if (simple) Setup(ref next, null, VirtualTileRuntime.Store.Count);
+            simple = simple && next.Multiplier.x != 0 && DecoBatch.Finite(next.Opacity);
+            lease.Preview = !simple;
+            Render(lease.Image, !simple);
+            if (!simple) { old.Visible = false; return; }
+            old = initial[id] = next;
+            objects[id].Reset(e);
+            return;
+        }
         manager.imageHolder.customSprites.TryGetValue(e.GetString("decorationImage") ?? "", out var image);
         bool drawable = Own(ref next) == Reject.None && image != null && image.sprite && image.texture;
         if (drawable)
@@ -233,10 +252,11 @@ internal sealed partial class DecoStore
         bool hidden = HideAll;
         for (int id = 0; id < store.Count; id++)
             if (store.states[id].Native is null) store.Show(id, hidden);
-        if (store.row) (store.row.forceHide, store.row.forceLock) = (hidden, LockAll);
+        foreach (var shared in new[] { store.row, store.objectRow })
+            if (shared) (shared.forceHide, shared.forceLock) = (hidden, LockAll);
     }
 
-    // List items and searches read a name and a tag at once. One inactive object serves all rows.
+    // List items and searches read a name and a tag at once. One inactive object serves all rows of a kind.
     internal static scrDecoration ListRow(LevelEvent e) =>
         Current != null && EditorSession.Current != null && Current.sources.TryGetValue(e, out int id)
             ? Current.ListRow(id, e) : scrDecorationManager.GetDecoration(e);
@@ -248,14 +268,15 @@ internal sealed partial class DecoStore
     private scrDecoration ListRow(int id, LevelEvent e)
     {
         if (states[id].Native is { } native) return native;
-        if (states[id].External) return Materialize(id);
+        bool external = states[id].External;
+        ref var row = ref external ? ref objectRow : ref this.row;
         if (!row)
         {
-            var go = Object.Instantiate(manager.prefab_visualDecoration, manager.transform);
+            var go = Object.Instantiate(external ? manager.prefab_objectDecoration : manager.prefab_visualDecoration, manager.transform);
             go.SetActive(false);
-            row = go.GetComponent<scrVisualDecoration>();
+            row = go.GetComponent<scrDecoration>();
             row.manager = manager;
-            row.decType = DecorationType.Image;
+            row.decType = external ? DecorationType.Object : DecorationType.Image;
             (row.forceHide, row.forceLock) = (HideAll, LockAll);
         }
         row.sourceLevelEvent = e;
@@ -281,7 +302,11 @@ internal sealed partial class DecoStore
     {
         hits.Clear();
         var store = Current;
-        if (store == null || !ReferenceEquals(DecoBatch.owner, store) || !DecoBatch.pose.Camera || LockAll) return;
+        if (store == null || LockAll) return;
+        if (store.objectList != null)
+            foreach (var row in store.objectList)
+                if (store.states[row.Id].Visible && !store.states[row.Id].Source.locked && row.Contains(point)) hits.Add(row.Id);
+        if (!ReferenceEquals(DecoBatch.owner, store) || !DecoBatch.pose.Camera) return;
         // The camera can move after the last draw. The batch only compares the parent and aspect.
         var pose = DecoBatch.Pose.Read();
         if (pose.Parent.Equals(DecoBatch.pose.Parent) && pose.Aspect == DecoBatch.pose.Aspect) DecoBatch.pose = pose;

@@ -69,6 +69,10 @@ internal sealed partial class EditorView
             input.Original = DeepCopy(value);
     }
 
+    internal static bool Same(LevelEvent a, LevelEvent b) =>
+        a.floor == b.floor && a.active == b.active && a.locked == b.locked && a.visible == b.visible &&
+        a.eventType == b.eventType && Equal(a.disabled, b.disabled) && Equal(a.GetData(), b.GetData());
+
     private static bool Equal(object a, object b)
     {
         if (ReferenceEquals(a, b)) return true;
@@ -108,13 +112,7 @@ internal sealed partial class EditorView
         return Equals(a, b);
     }
 
-    private static bool Changed(InputRow input)
-    {
-        var a = input.Value;
-        var b = input.Original;
-        return a.floor != b.floor || a.active != b.active || a.locked != b.locked || a.visible != b.visible ||
-            a.eventType != b.eventType || !Equal(a.disabled, b.disabled) || !Equal(a.GetData(), b.GetData());
-    }
+    private static bool Changed(InputRow input) => !Same(input.Value, input.Original);
 
     private static object Snapshot(object value)
     {

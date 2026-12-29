@@ -61,7 +61,8 @@ public sealed class FilterGpuPassModule : IPotatoModule
             var method = Render(type);
             if (!RenderGuard.Exclusive(method)) continue;
             RenderGuard.Watch(method);
-            harmony.Patch(method, prefix: Hook(nameof(BeginDivisor)), finalizer: Hook(nameof(EndDivisor)));
+            harmony.Patch(method, prefix: Hook(nameof(BeginDivisor)), finalizer: Hook(nameof(EndDivisor)),
+                transpiler: ctx.Settings.FilterPropertyIds && FilterIdle.Rules.ContainsKey(type) ? Hook(nameof(Ask)) : null);
         }
     }
 
@@ -184,7 +185,12 @@ public sealed class FilterGpuPassModule : IPotatoModule
         }
         code.Insert(0, new CodeInstruction(OpCodes.Stloc, enabled));
         code.Insert(0, CodeInstruction.Call(typeof(FilterGpuPassModule), nameof(UseIds)));
-        if (!FilterIdle.Rules.ContainsKey(original.DeclaringType)) return code;
+        return FilterIdle.Rules.ContainsKey(original.DeclaringType) ? Ask(code, generator, original) : code;
+    }
+
+    private static IEnumerable<CodeInstruction> Ask(IEnumerable<CodeInstruction> instructions, ILGenerator generator, MethodBase original)
+    {
+        var code = instructions.ToList();
         var body = generator.DefineLabel();
         code[0].labels.Add(body);
         code.InsertRange(0, new[]

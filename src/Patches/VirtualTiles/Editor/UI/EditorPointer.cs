@@ -123,11 +123,15 @@ internal sealed partial class EditorView
         DecoStore.Pick(point, decorations);
         foreach (int id in decorations)
         {
-            var source = DecoStore.Current.At(id).Source;
+            ref var row = ref DecoStore.Current.At(id);
+            var source = row.Source;
             if (Editor.selectedDecorations.Contains(source)) selectedDecorationHit = DecoStore.Current.Handle(id);
             // Native images rank by depth on the foreground pick layer. Ties follow the draw order.
-            Consider(new EditorHit { Floor = -1, Decoration = id + 1, Order = (1L << 40) - source.GetInt("depth"),
-                StableKey = DecoStore.Current.TopKey(id) });
+            // A floor object has its renderer on the collider's object, so only a negative depth puts it over the tiles.
+            long order = row.External ? row.Order + (!row.Sync && row.Depth < 0 ? 1L << 40 : 0) : (1L << 40) - source.GetInt("depth");
+            Consider(new EditorHit { Floor = -1, Decoration = id + 1, Order = order,
+                // One that takes the order of its tile lies over the tile.
+                StableKey = DecoStore.Current.TopKey(id) - (row.Sync ? 1L << 62 : 0) });
         }
     }
 

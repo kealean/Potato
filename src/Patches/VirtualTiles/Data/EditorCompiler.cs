@@ -35,6 +35,13 @@ internal sealed partial class VirtualFloorStore
     internal bool AnimateSpeed;
     internal int RecomputedFloors { get; private set; }
 
+    // An empty store for the editor's rows. ResizeEditor makes the tables.
+    internal VirtualFloorStore()
+    {
+        angles = Array.Empty<float>();
+        x = Array.Empty<float>();
+    }
+
     private void SaveBoundary(int i, Appearance style, Vector2 carry, Vector2 pending, Vector2 radius,
         uint state, float incoming, bool speedChange, bool revert)
     {

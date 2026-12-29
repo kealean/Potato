@@ -48,6 +48,28 @@ internal sealed partial class DecoStore
         internal MaskBox Box;
         // Rests: it meets nothing and is not drawn. Moved: its transform waits until it is needed again.
         internal bool Shown, Rests, Moved, Plain;
+        internal DecoBatch.Shape Shape;
+        // Draws its quad. Hidden: its own renderer does not draw.
+        internal MaskGroup Group;
+        internal bool Hidden;
+
+        internal void Corners(Vector2 origin, Vector3[] points, int at) => MaskCorners(World - origin, Scale, Angle, Shift, Shape.Local, points, at);
+    }
+
+    // What the transform of Move gives for the corners of the image.
+    internal static void MaskCorners(Vector2 pivot, Vector2 scale, float angle, Vector2 shift, in DecoBatch.Quad q, Vector3[] points, int at)
+    {
+        float turn = angle * Mathf.Deg2Rad, cos = Mathf.Cos(turn), sin = Mathf.Sin(turn);
+        points[at] = Corner(q.A);
+        points[at + 1] = Corner(q.B);
+        points[at + 2] = Corner(q.C);
+        points[at + 3] = Corner(q.D);
+
+        Vector3 Corner(Vector2 p)
+        {
+            float x = scale.x * (shift.x + p.x), y = scale.y * (shift.y + p.y);
+            return new Vector3(pivot.x + (cos * x - sin * y), pivot.y + (sin * x + cos * y), 0);
+        }
     }
 
     private readonly List<MaskRow> masks = new();
@@ -119,6 +141,7 @@ internal sealed partial class DecoStore
         foreach (var row in masks)
             if (row.Mask) Object.DestroyImmediate(row.Mask.gameObject);
         masks.Clear();
+        DestroyGroups();
         masked.Clear();
         followers.Clear();
         testers.RemoveWhere(d => !d);
@@ -163,10 +186,11 @@ internal sealed partial class DecoStore
             if (!changed && row.Angle == angle && row.World.Equals(world) && row.Scale.Equals(scale) && row.Shift.Equals(shift) &&
                 row.Local.Equals(s.World)) continue;
             (row.World, row.Scale, row.Angle, row.Shift, row.Local) = (world, scale, angle, shift, s.World);
-            if (plain && DecoBatch.Image(s.Sprite) is { } shape) row.Box.Cover(world, scale, angle, shift, shape.Size * .5f);
+            row.Shape = DecoBatch.Image(s.Sprite);
+            if (plain && row.Shape is { } shape) row.Box.Cover(world, scale, angle, shift, shape.Size * .5f);
             else row.Box.Everywhere();
             row.Moved = true;
-            if (!row.Rests) Move(row);
+            if (!row.Hidden) Move(row);
         }
     }
 
@@ -199,8 +223,15 @@ internal sealed partial class DecoStore
             if (!row.Shown) continue;
             bool rests = !all;
             for (int i = 0; rests && i < tests.Count; i++) rests = !row.Box.Meets(tests[i], slack);
-            if (!rests && row.Moved) Move(row);
-            if (row.Rests != rests) row.Mask.forceRenderingOff = row.Rests = rests;
+            row.Rests = rests;
+        }
+        MergeMasks(camera.transform.position);
+        foreach (var row in masks)
+        {
+            if (!row.Shown) continue;
+            bool hidden = row.Rests || row.Group != null;
+            if (!hidden && row.Moved) Move(row);
+            if (row.Hidden != hidden) row.Mask.forceRenderingOff = row.Hidden = hidden;
         }
     }
 

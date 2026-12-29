@@ -60,6 +60,7 @@ internal sealed partial class DecoStore
         h.Patch(AccessTools.DeclaredMethod(type, "LateUpdate"), postfix: Hook(nameof(LeaseStatic)));
         h.Patch(AccessTools.DeclaredMethod(typeof(scrVisualDecoration), "SetMaskingType"), postfix: Hook(nameof(Test)));
         h.Patch(AccessTools.DeclaredMethod(typeof(scrParticleDecoration), "SetMaskingType"), postfix: Hook(nameof(Test)));
+        h.Patch(AccessTools.DeclaredMethod(typeof(scrObjectDecoration), "SetVisible"), postfix: Hook(nameof(FollowGuest)));
         h.Patch(AccessTools.DeclaredMethod(type, "ShowHoverBorders"), prefix: Hook(nameof(Hover)));
         h.Patch(AccessTools.DeclaredMethod(type, "ClearDecorationBorders"), postfix: Hook(nameof(ClearBorders)));
         Main.RenderRestoreHook -= Release;
@@ -142,6 +143,7 @@ internal sealed partial class DecoStore
         Current?.DestroyMasks();
         Current?.DestroyObjects();
         Discard(Current?.row);
+        Discard(Current?.objectRow);
         Unbind();
         Current = null;
     }
@@ -180,6 +182,11 @@ internal sealed partial class DecoStore
             StartAt(ref s, s.Placement);
             s.Position = s.Start;
             store.initial[id].Start = store.initial[id].Position = s.Start;
+            if (s.Sync)
+            {
+                SyncDepth(ref s);
+                SyncDepth(ref store.initial[id]);
+            }
             store.Mark(id, DecoDirty.Pose);
         }
     }
@@ -199,6 +206,8 @@ internal sealed partial class DecoStore
     {
         var store = Current;
         if (!ReferenceEquals(store?.manager, __instance)) return;
+        // The images may be loaded again, and a group keeps its texture.
+        store.DestroyGroups();
         bool missingGroup = false;
         void Fallback(int id)
         {
@@ -212,10 +221,16 @@ internal sealed partial class DecoStore
         for (int id = 0; id < store.Count; id++)
         {
             ref var row = ref store.states[id];
-            if (row.Native is not null) continue;
+            if (row.Native is not null)
+            {
+                // Its image has loaded by now, so it takes part in the order of its depth again.
+                if (store.Reasons[id] == Reject.Missing && store.groups?[id] == null && row.Native is scrVisualDecoration { spriteRenderer: { } renderer } &&
+                    renderer && renderer.sprite && !ReferenceEquals(renderer.sprite, __instance.defaultSprite)) store.prepared = null;
+                continue;
+            }
             if (row.External)
             {
-                if (Editing || store.objects?[id] == null) { store.CreateNative(id, false); continue; }
+                if (store.objects?[id] == null) { store.CreateNative(id, false); continue; }
                 store.Restore(id);
                 store.objects[id].Reset(row.Source);
                 continue;
@@ -262,11 +277,16 @@ internal sealed partial class DecoStore
         foreach (var e in game.decorations)
         {
             if (!Include(e)) continue;
-            store.states[next].Source = e;
-            store.sources.TryAdd(e, next);
-            store.Index(next++, TagField.Get<string>(e));
+            store.Add(next++, e);
         }
         return store;
+    }
+
+    private void Add(int id, LevelEvent e)
+    {
+        states[id].Source = e;
+        sources.TryAdd(e, id);
+        Index(id, TagField.Get<string>(e));
     }
 
     private static bool Include(LevelEvent e) => e.active && (!ADOBase.levelIsMikoSkip ||
@@ -339,16 +359,16 @@ internal sealed partial class DecoStore
         }
     }
 
-    private static (long, EditorClock, LevelEventType)? preparing;
-    private (long, EditorClock, LevelEventType)? prepared;
+    private static (long, EditorClock, LevelEventType, Plan.Inputs)? preparing;
+    private (long, EditorClock, LevelEventType, Plan.Inputs)? prepared;
     private static (DecoStore Store, bool[] Eligible) candidate;
 
-    // Edit ignores events, so check the store against the compiled program once per revision.
-    internal static void PreparePlay(scnGame game, long revision, EditorClock clock, LevelEventType filter)
+    // Edit ignores events, so check the store against the compiled program once per document state. A selection changes only the revision.
+    internal static void PreparePlay(scnGame game, long state, EditorClock clock, LevelEventType filter)
     {
         var store = Current;
         if (store == null || !ReferenceEquals(store.manager, game.decManager)) return;
-        var next = (revision, clock, filter);
+        var next = (state, clock, filter, new Plan.Inputs(store.manager));
         if (store.prepared.Equals(next)) return;
         var floors = VirtualTileRuntime.Store;
         preparing = next;
@@ -375,12 +395,16 @@ internal sealed partial class DecoStore
         var next = plan?.Open(game, out known) ?? Load(game);
         if (next?.Count != Count) return false;
         var eligible = next.Prepare(game, floors, false, known);
+        bool missing = false;
         for (int id = 0; id < Count; id++)
-            if (!ReferenceEquals(next.states[id].Source, states[id].Source) || eligible[id] != states[id].Native is null)
+        {
+            if (!ReferenceEquals(next.states[id].Source, states[id].Source) || eligible[id] && states[id].Native is not null)
             {
                 candidate = (next, eligible);
                 return false;
             }
+            missing |= !eligible[id] && states[id].Native is null;
+        }
         for (int id = 0; id < Count; id++)
         {
             ref var state = ref next.states[id];
@@ -389,9 +413,42 @@ internal sealed partial class DecoStore
         }
         next.prepared = preparing;
         (next.row, row) = (row, null);
+        (next.objectRow, objectRow) = (objectRow, null);
+        next.TakeObjects(this);
         Release();
+        if (missing && !next.CreateMissing(eligible)) return false;
         Current = next;
         next.Bind();
         return true;
+    }
+
+    // Events need some rows of the editor as native objects. All others stay as they are.
+    private bool CreateMissing(bool[] eligible)
+    {
+        var changed = new HashSet<string>();
+        try
+        {
+            var all = manager.allDecorations;
+            for (int id = 0; id < Count; id++)
+            {
+                ref var s = ref states[id];
+                if (eligible[id] || s.Native is not null) continue;
+                int end = all.Count;
+                manager.CreateDecoration(s.Source, out _);
+                if (all.Count != end + 1) throw new InvalidOperationException($"Unexpected decoration count at {id}");
+                s.Native = all[end];
+                changed.UnionWith(s.Native.tags);
+            }
+            SortNatives(changed);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DestroyObjects();
+            Discard(row);
+            Discard(objectRow);
+            Main.Warn($"Decoration update failed; rebuilding: {ex}");
+            return false;
+        }
     }
 }

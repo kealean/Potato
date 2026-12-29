@@ -202,6 +202,7 @@ public sealed class InputAndPlayerZeroAllocModule : IPotatoModule
         inputEvents = null;
         harmony.Patch(Method<ffxSetInputEventPlus>("Decode", typeof(ADOFAI.LevelEvent)), prefix: Patch(nameof(FoundInputEvent)));
         harmony.Patch(Method<ffxSetInputEventPlus>("StartEffect", typeof(scrPlanet)), prefix: Patch(nameof(FoundInputEvent)));
+        harmony.Patch(Method<scrController>("Start_Rewind", typeof(int)), postfix: Patch(nameof(FindInputEvents)));
         if (RenderGuard.Exclusive(AccessTools.PropertyGetter(typeof(ADOBase), nameof(ADOBase.sceneName))))
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
@@ -264,16 +265,20 @@ public sealed class InputAndPlayerZeroAllocModule : IPotatoModule
         return false;
     }
 
-    // Null until the next hit scans the scene. Stays true from the first Set Input Event on.
+    // Null until the next start or hit scans the scene. Stays true from the first Set Input Event on.
     private static bool? inputEvents;
     private static bool fastHit;
     private static void FoundInputEvent() => inputEvents = true;
+    private static bool HasInputEvents() => inputEvents ??= UnityEngine.Object.FindAnyObjectByType<ffxSetInputEventPlus>(FindObjectsInactive.Include);
+
+    // The scan would otherwise lengthen the frame of the first hit.
+    private static void FindInputEvents() => HasInputEvents();
 
     // Without such an event the original asks for some 40 keys and then returns true, as it does for auto.
     private static bool NoInputEvent(bool __0, ref bool __result)
     {
         if (!__0 && !fastHit) return true;
-        if (!__0 && (inputEvents ??= UnityEngine.Object.FindAnyObjectByType<ffxSetInputEventPlus>(FindObjectsInactive.Include))) return true;
+        if (!__0 && HasInputEvents()) return true;
         __result = true;
         return false;
     }

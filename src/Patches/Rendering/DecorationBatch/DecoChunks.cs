@@ -451,6 +451,7 @@ internal static partial class DecoBatch
                     try
                     {
                         page.Create(this);
+                        page.KeepSpans(this);
                         chunks[i] = direct[i] = page;
                         if (page.HasBlended) blendedList.Add(page);
                     }
@@ -680,6 +681,7 @@ internal static partial class DecoBatch
         {
             for (int i = 0; i < touched; i++) chunks[dirtyChunks[i]].Update(this);
             touched = 0;
+            SyncSpans();
             if (hwBlendPrograms != null)
                 for (int i = 0; i < blendedPages.Length; i++)
                 {
@@ -811,7 +813,8 @@ internal static partial class DecoBatch
         internal void Enable(bool value)
         {
             On = value;
-            foreach (var chunk in chunks) if (chunk.Drawn) chunk.Renderer.enabled = value;
+            foreach (var chunk in chunks) if (chunk.Shown) chunk.Renderer.enabled = value;
+            if (merges != null) foreach (var merge in merges) if (merge.On) merge.Renderer.enabled = value;
             if (occluding) occluders.enabled = value;
         }
 
@@ -819,6 +822,7 @@ internal static partial class DecoBatch
         {
             foreach (var chunk in chunks) chunk.Dispose();
             DisposeOccluders();
+            DisposeMerges();
             foreach (var material in variants) if (material) Object.Destroy(material);
             foreach (var material in layered.Values) if (material) Object.Destroy(material);
             foreach (var item in ring) item?.Dispose();
@@ -833,8 +837,10 @@ internal static partial class DecoBatch
             protected const MeshUpdateFlags Flags = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
             internal readonly Mesh mesh = new() { hideFlags = HideFlags.HideAndDontSave };
             internal readonly MeshRenderer Renderer;
-            internal bool Dirty, Visible, Occluded;
+            internal bool Dirty, Visible, Occluded, Merged;
             internal bool Drawn => Visible && !Occluded;
+            // A merged page is drawn as part of another picture.
+            internal bool Shown => Drawn && !Merged;
             protected readonly int[] members;
             protected readonly List<Material> materials = new();
 
@@ -842,7 +848,14 @@ internal static partial class DecoBatch
             {
                 if (Occluded == value) return;
                 Occluded = value;
-                if (Visible) Renderer.enabled = !value;
+                if (Visible) Renderer.enabled = Shown;
+            }
+
+            internal void SetMerged(bool value)
+            {
+                if (Merged == value) return;
+                Merged = value;
+                if (Visible) Renderer.enabled = Shown;
             }
 
             protected Page(int[] members)
@@ -873,13 +886,14 @@ internal static partial class DecoBatch
 
             // Quads never move in the vertex buffer order, so indices are written once.
             // The three zeros at the end make a triangle without pixels.
-            protected void Indices(int size)
+            protected void Indices(int size, int more = 0)
             {
-                bool large = size > 16383;
-                mesh.SetIndexBufferParams(size * 6 + 3, large ? IndexFormat.UInt32 : IndexFormat.UInt16);
-                var indices = new int[size * 6 + 3];
-                for (int i = 0, j = 0; i < size * 4; i += 4)
+                bool large = size + more > 16383;
+                mesh.SetIndexBufferParams((size + more) * 6 + 3, large ? IndexFormat.UInt32 : IndexFormat.UInt16);
+                var indices = new int[(size + more) * 6 + 3];
+                for (int i = 0, j = 0; i < (size + more) * 4; i += 4)
                 {
+                    if (i == size * 4 && more != 0) j += 3;
                     indices[j++] = i;
                     indices[j++] = i + 1;
                     indices[j++] = i + 2;
@@ -912,7 +926,7 @@ internal static partial class DecoBatch
         }
 
         // Fixed slots. Hiding, showing, tinting or moving a member rewrites its record only.
-        private sealed class Slots : Page
+        private sealed partial class Slots : Page
         {
             private static readonly VertexAttributeDescriptor[] Layout = {
                 new(VertexAttribute.Position, VertexAttributeFormat.Float32, 4, 0),
@@ -961,7 +975,7 @@ internal static partial class DecoBatch
                         if (IsLinearBlend(st.Blend)) HasLinearBlend = true;
                     }
                     masks[i] = st.Mask;
-                    images[i] = rows[members[i]].Image;
+                    images[i] = rows[members[i]].Image ?? Image(st.Sprite)?.For(st);
                     Texture(i);
                 }
                 page = new DecoPage(size, maxRuns);
@@ -970,13 +984,25 @@ internal static partial class DecoBatch
 
             internal void Create(View v)
             {
-                int size = members.Length;
-                var corners = new Vector4[size * 4];
-                for (int i = 0; i < corners.Length; i++) corners[i] = new(v.places[first + (i >> 2)] * 4 + (i & 3), 0, v.slots * 4, depth);
-                mesh.SetVertexBufferParams(size * 4, Layout);
+                FindBlocks(v);
+                int size = members.Length, more = blocks == null ? 0 : firstBlock[size];
+                var corners = new Vector4[(size + more) * 4];
+                for (int i = 0; i < size * 4; i++) corners[i] = new(v.places[first + (i >> 2)] * 4 + (i & 3), 0, v.slots * 4, depth);
+                mesh.SetVertexBufferParams((size + more) * 4, Layout);
+                if (more != 0)
+                {
+                    // A second value of 1 tells the program that the corner lies inside the quad.
+                    var parts = new Vector4[more * 4];
+                    for (int i = 0; i < size; i++)
+                    {
+                        WriteSpan(i, parts, firstBlock[i] * 4);
+                        for (int k = firstBlock[i] * 4; k < firstBlock[i + 1] * 4; k++) corners[size * 4 + k] = new(v.places[first + i] * 4, 1, v.slots * 4, depth);
+                    }
+                    mesh.SetVertexBufferData(parts, 0, size * 4, parts.Length, 1, Flags);
+                }
                 mesh.SetVertexBufferData(corners, 0, 0, corners.Length, 0, Flags);
                 mesh.SetVertexBufferData(uv, 0, 0, uv.Length, 1, Flags);
-                Indices(size);
+                Indices(size, more);
                 Submeshes(page.Runs.Length + 1);
             }
 
@@ -1029,6 +1055,7 @@ internal static partial class DecoBatch
                             images[offset] = image;
                             Texture(offset);
                             mesh.SetVertexBufferData(uv, offset * 4, offset * 4, 4, 1, Flags);
+                            UpdateSpan(offset);
                             compile |= !page.Rekey(offset, Key(offset));
                         }
                         if (masks[offset] != s.Mask)
@@ -1057,7 +1084,7 @@ internal static partial class DecoBatch
                 if (Visible != nextVisible)
                 {
                     Visible = nextVisible;
-                    Renderer.enabled = nextVisible && !Occluded;
+                    Renderer.enabled = Shown;
                 }
                 if (!Visible) { wantsGrab = false; grabShared = false; return; }
                 DecoGpuStats.Begin(DecoGpuStats.Stage.Submit);
@@ -1300,7 +1327,7 @@ internal static partial class DecoBatch
                             small[i] = Small(run, modeChanged ? 0 : small[i], hwBlend);
                         rebind |= !ReferenceEquals(materials[i], v.Variant(run, true, small[i]));
                     }
-                    if (resized || (change & DecoPage.RangeChanged) != 0) Submesh(i, run, bounds);
+                    if (resized || (change & DecoPage.RangeChanged) != 0) Range(i, run, bounds);
                 }
                 if (grabbing) mesh.SetSubMesh(count, new SubMeshDescriptor(members.Length * 6, 3) { vertexCount = 4, bounds = bounds }, Flags);
                 submitted = total;
@@ -1461,7 +1488,7 @@ internal static partial class DecoBatch
                 if (Visible != nextVisible)
                 {
                     Visible = nextVisible;
-                    Renderer.enabled = nextVisible && !Occluded;
+                    Renderer.enabled = Shown;
                 }
                 if (!Visible) return;
                 pos.Upload(mesh, positions, 0);

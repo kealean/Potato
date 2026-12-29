@@ -284,6 +284,13 @@ internal static class VerifyRendering
             Check(t.Valid && t.Vertices.SequenceEqual(vertices) && t.Colors.SequenceEqual(colors) &&
                 t.Indices.SequenceEqual(indices) && t.UV0.SequenceEqual(uv) && t.UV1.SequenceEqual(uv2) &&
                 t.Polygon.SequenceEqual(FloorMesh.cache[floor.cacheKey].polygon), $"Template mismatch: {angle} / {inset}");
+            if (!sprite && !hex)
+            {
+                // Its arrays still hold the shape of an earlier angle.
+                var step = cache.Step(0, angle, .4125f, .75f, 40, inset);
+                Check(step.Vertices.SequenceEqual(vertices) && step.Colors.SequenceEqual(colors) && step.Indices.SequenceEqual(indices) &&
+                    step.UV0.SequenceEqual(uv) && step.UV1.SequenceEqual(uv2), $"Tween step mismatch: {angle} / {inset}");
+            }
             var packed = new Vector4[uv.Length];
             var local = new Vector4[uv.Length];
             FloorTextureOffsets.Bake(t.UV0, t.UV1, packed, local, 0, new Vector4(.1f, .2f, .3f, .4f), count % 256);

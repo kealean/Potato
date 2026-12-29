@@ -97,6 +97,8 @@ internal static partial class DecoBatch
         internal Vector2 TrimOrigin, TrimScale = Vector2.one;
         internal bool Alternate, AllEmpty;
         internal OpaqueParts Opaque;
+        // See DecoSpans.cs.
+        internal uint[] Filled;
         // The same image without its transparent border, for the rows that may leave it out.
         internal Shape Trimmed;
 
@@ -372,7 +374,7 @@ internal static partial class DecoBatch
     // and Draw repeats the work if its camera moves in the meantime.
     private static void Prepare()
     {
-        if (ahead != null || count == 0 || liveCount < DecoWorkers.Threshold || current == null || !current.Camera) return;
+        if (ahead != null || count == 0 || liveCount < DecoWorkers.Threshold || current == null || !current.Camera || CameraChain.Unseen) return;
         Flush(current);
         if (flat && current.Resume()) ahead = current;
     }

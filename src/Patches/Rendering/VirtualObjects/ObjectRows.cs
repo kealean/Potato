@@ -10,7 +10,7 @@ namespace Potato;
 internal sealed partial class DecoStore
 {
     private FloorObjectKit kit;
-    private FloorObject[] objects;
+    private FloorObject[] objects, kept;
     private List<FloorObject> objectList;
 
     private static bool IsObject(LevelEvent e) => FloorObject.IsFloor(e);
@@ -24,7 +24,16 @@ internal sealed partial class DecoStore
         s.Order = pose.Order;
     }
 
-    // The colliders, borders and gizmos of the editor need the prefab, so only Play uses these rows.
+    // The next store of the same rows. Its rows keep their renderers.
+    private void TakeObjects(DecoStore old)
+    {
+        if (kit == null || old.kit == null || old.objects == null) return;
+        kit.Dispose();
+        (kit, old.kit) = (old.kit, null);
+        (kept, old.objects, old.objectList) = (old.objects, null, null);
+    }
+
+    // The editor borrows the prefab for a selected row, as it does for an image.
     private void CreateObjects()
     {
         for (int id = 0; id < Count; id++)
@@ -34,15 +43,26 @@ internal sealed partial class DecoStore
             objects ??= new FloorObject[Count];
             objectList ??= new List<FloorObject>();
             // On a tie stock puts the highest low 12 bits of the material ID on top. Measured on 1KXYZO, images of the same depth cover floor objects.
-            var row = new FloorObject(id, kit, manager.transform, .01f + (4095 - Ties[id]) * .0001f);
+            float sink = .01f + (4095 - Ties[id]) * .0001f;
+            var row = kept?[id];
+            if (row == null) row = new FloorObject(id, kit, manager.transform, sink);
+            else (kept[id], row.Sink) = (null, sink);
             objects[id] = row;
             objectList.Add(row);
             row.Reset(s.Source);
         }
+        DropKept();
+    }
+
+    private void DropKept()
+    {
+        if (kept != null) foreach (var row in kept) row?.Dispose();
+        kept = null;
     }
 
     private void DestroyObjects()
     {
+        DropKept();
         if (objectList != null)
             for (int i = 0; i < objectList.Count; i++) objectList[i].Dispose();
         objectList = null;

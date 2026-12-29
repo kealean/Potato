@@ -13,6 +13,7 @@ internal sealed partial class VirtualFixture
         int met = 0, shared = 0;
         var corners = new (double x, double y)[2, 4];
         var boxes = new DecoStore.MaskBox[2];
+        var quad = new Vector3[4];
         for (int i = 0; i < 60000; i++)
         {
             for (int k = 0; k < 2; k++)
@@ -20,12 +21,14 @@ internal sealed partial class VirtualFixture
                 Vector2 world = Pair(8), scale = Pair(4), shift = Pair(2), half = new(Next(0, 3), Next(0, 3));
                 float angle = Next(-900, 900);
                 boxes[k].Cover(world, scale, angle, shift, half);
+                DecoStore.MaskCorners(world, scale, angle, shift, new DecoBatch.Quad { A = -half, B = new(-half.x, half.y), C = half, D = new(half.x, -half.y) }, quad, 0);
                 double cos = Math.Cos(angle * Math.PI / 180), sin = Math.Sin(angle * Math.PI / 180);
                 double left = 1e9, right = -1e9, low = 1e9, high = -1e9;
                 for (int c = 0; c < 4; c++)
                 {
                     double x = scale.x * (double)(shift.x + (c is 0 or 1 ? -half.x : half.x)), y = scale.y * (double)(shift.y + (c is 0 or 3 ? -half.y : half.y));
                     var p = corners[k, c] = (world.x + cos * x - sin * y, world.y + sin * x + cos * y);
+                    Check(Math.Abs(quad[c].x - p.Item1) < .001 && Math.Abs(quad[c].y - p.Item2) < .001, "Merged mask corner " + i);
                     (left, right, low, high) = (Math.Min(left, p.x), Math.Max(right, p.x), Math.Min(low, p.y), Math.Max(high, p.y));
                 }
                 Check(Math.Abs(boxes[k].Min.x - left) < .001 && Math.Abs(boxes[k].Max.x - right) < .001 &&

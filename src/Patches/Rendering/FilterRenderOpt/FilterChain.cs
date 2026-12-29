@@ -159,6 +159,15 @@ internal static class FilterChain
         Keep(fx);
     }
 
+    // True when a frame that nobody sees needs no more than Follow.
+    internal static bool Follows(CameraMotionBlur fx) => Reconstructs(fx);
+
+    internal static void Follow(CameraMotionBlur fx, bool keep)
+    {
+        Follow(fx);
+        if (keep) Keep(fx);
+    }
+
     private static void Follow(CameraMotionBlur fx)
     {
         project(fx);

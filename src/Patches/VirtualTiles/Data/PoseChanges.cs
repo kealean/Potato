@@ -69,6 +69,7 @@ internal sealed partial class VirtualFloorStore
         // shortcut: more than 65,536 ranges live within one second grow this list; raise the cap if a chart does that.
         int capacity = Math.Min(journal.Capacity, 65536);
         if (running.Capacity < capacity) running.Capacity = capacity;
+        if (poseCacheActive.Length < running.Capacity) poseCacheActive = new Running[running.Capacity];
     }
 
     private void ClearRunning()

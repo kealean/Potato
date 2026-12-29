@@ -187,6 +187,19 @@ internal static class ParticleOpacity
         main.cullingMode = stock.Culling;
     }
 
+    // For a caller that changed the mode for a while. A system that needs another mode here keeps it.
+    internal static void SetCulling(ParticleSystem system, ParticleSystemCullingMode mode)
+    {
+        if (changed.TryGetValue(system, out var stock))
+        {
+            stock.Culling = mode;
+            changed[system] = stock;
+            return;
+        }
+        var main = system.main;
+        main.cullingMode = mode;
+    }
+
     private static void Restore()
     {
         foreach (var row in changed) if (row.Key) Reset(row.Key, row.Value);

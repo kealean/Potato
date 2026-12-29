@@ -12,7 +12,7 @@ namespace Potato;
 // to show is left out, and one with the main camera's view is drawn by the main camera, below everything else.
 // EngineLoop brackets FinishFrameRendering, so scripts only ever see the stock cameras.
 // The camera texture is always drawn. Drawing straight to the screen rounds differently (up to 10/255) and starves recorders.
-internal static class CameraChain
+internal static partial class CameraChain
 {
     private sealed class Entry
     {
@@ -177,6 +177,7 @@ internal static class CameraChain
         }
         if (background.Count > 4096) foldable = false;
         stock = true;
+        PrepareFrozen(data);
     }
 
     // Gives the background the lowest sorting orders. Equal orders stay equal, so ties resolve as before.
@@ -201,6 +202,7 @@ internal static class CameraChain
 
     internal static void Release()
     {
+        Rest();
         foreach (var entry in background) entry.Unmap();
         foreach (var entry in flashes) entry.Unfade();
         mapped = false;
@@ -278,23 +280,20 @@ internal static class CameraChain
 
     internal static void Begin()
     {
-        if (Collapse()) return;
-        // A flash that was hidden while it was clear must show again when the stock cameras draw it.
-        foreach (var entry in flashes) entry.Unfade();
+        if (!Freeze()) Collapse();
     }
 
-    // False when the stock cameras draw this frame.
-    private static bool Collapse()
+    private static void Collapse()
     {
-        if (!stock || !rig || rig.enableCustomFPS || Camera.allCamerasCount != 4) return false;
+        if (!stock || !rig || rig.enableCustomFPS || Camera.allCamerasCount != 4) return;
         foreach (var camera in cameras)
-            if (!camera || !camera.isActiveAndEnabled || camera.commandBufferCount != 0) return false;
+            if (!camera || !camera.isActiveAndEnabled || camera.commandBufferCount != 0) return;
         // A filter of a background camera reads what the background cameras drew, so they stay apart while one is on.
         if (Components() != components) stock = FindPainters();
-        if (!stock) return false;
+        if (!stock) return;
         Camera fixedCamera = cameras[0], moving = cameras[1], main = cameras[2], overlay = cameras[3];
         var target = main.targetTexture;
-        if (!target) return false;
+        if (!target) return;
         var video = scnGame.instance.videoBG;
         // The hall of mirrors keeps the last picture and clears only the depth.
         var start = fixedCamera.clearFlags;
@@ -327,7 +326,6 @@ internal static class CameraChain
                 }
             }
         }
-        else foreach (var entry in flashes) entry.Unfade();
         noOverlay = copyable && quad && quad.enabled && rig.quad.activeInHierarchy && !Drawn(overlays);
         if (noOverlay) ScreenCopy.Show(main, overlay, quad);
         Collapsed = noStatic || noMoving || noOverlay;
@@ -342,7 +340,6 @@ internal static class CameraChain
         if (noStatic) fixedCamera.enabled = false;
         if (noMoving) moving.enabled = false;
         if (noOverlay) overlay.enabled = false;
-        return foldBg || Collapsed;
     }
 
     private static bool Shown(int mask, ref Entry last)
@@ -359,6 +356,9 @@ internal static class CameraChain
 
     internal static void End()
     {
+        Thaw();
+        // The game may draw the next frame itself before Begin runs, and an event may have shown the flash by then.
+        foreach (var entry in flashes) entry.Unfade();
         if (!Collapsed) return;
         Collapsed = false;
         if (cleared)

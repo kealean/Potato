@@ -102,7 +102,7 @@ internal static class FilterFusion
     {
         hooked.Clear();
         types.Clear();
-        // Only filters with a rule or a program can be skipped, by the module that rewrites them. GrayScale, both legacy blurs,
+        // Only filters with a rule or a program can be skipped, by the module that rewrites them. GrayScale, both legacy blurs, Blur_Movie,
         // CameraMotionBlur and VideoBloom ask inside their rewritten body instead, so the pass counter still sees every call.
         var fuse = new HarmonyMethod(typeof(FilterRenderOptModule), nameof(FilterRenderOptModule.Fuse)) { priority = Priority.First };
         // Harmony leaves out later hooks after a skip, but not their finalizer. The divisor hook of this filter has to come first.
@@ -138,13 +138,15 @@ internal static class FilterFusion
             if (shaderNames[i] != null) originals[i] = Named(i);
         // No name finds this one. Without the component, the program fails its test and stays unused.
         originals[Bloom] = scrCamera.instance && scrCamera.instance.TryGetComponent(out VideoBloom bloom) && bloom.videoBloomShader ? bloom.videoBloomShader : null;
+        // Only the OpenGL bundle has these.
+        if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLCore &&
+            GpuPrograms.Load(FilterFuseProgram.Bundle, _ => true, "movieblur0", "movieblur1") is { } blur) MovieBlur.Load(blur[0], blur[1], originals[Movie]);
         try { LoadJoins(); }
         catch (Exception ex) { Main.Warn($"Specialized filter passes unavailable: {ex.Message}"); }
         if (Ready || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11) return;
         joins = null;
         // FilterFusionTest checks these far more strictly than a small self-test would.
-        var shaders = GpuPrograms.Load(FilterFuseProgram.Bundle, _ => true,
-            "filterfuse0", "filterfuse1", "filterfuse2", "filterfuse3");
+        var shaders = GpuPrograms.Load(FilterFuseProgram.Bundle, _ => true, "filterfuse0", "filterfuse1", "filterfuse2", "filterfuse3");
         if (shaders == null) return;
         for (int i = 0; i < Programs; i++)
             programs[i] = new Material(shaders[i]) { hideFlags = HideFlags.HideAndDontSave };
@@ -201,6 +203,7 @@ internal static class FilterFusion
         Array.Clear(slots, 0, slots.Length);
         for (int i = 0; i < images.Length; i++) Release(ref images[i]);
         MotionPasses.Release();
+        MovieBlur.Release();
     }
 
     internal static void Shutdown()
@@ -208,6 +211,7 @@ internal static class FilterFusion
         Ready = tested = false;
         Forget();
         MotionPasses.Shutdown();
+        MovieBlur.Shutdown();
         for (int i = 0; i < Programs; i++)
         {
             if (programs[i]) UnityEngine.Object.DestroyImmediate(programs[i]);
@@ -416,6 +420,8 @@ internal static class FilterFusion
     private static bool Gather(CameraFilterPack_Blur_Movie effect, RenderTexture source, RenderTexture output)
     {
         int by = effect.FastFilter;
+        if (by == 1 && ReferenceEquals(effect.SCShader, originals[Movie]) && Stores(source) && Fits(source, output) &&
+            MovieBlur.Draw(effect.Radius, effect.Factor, source, output)) return true;
         if (still < 0 || by < 2 || effect.Radius != 0f || !float.IsFinite(effect.Factor) ||
             !ReferenceEquals(effect.SCShader, originals[Movie])) return false;
         var small = RenderTexture.GetTemporary(source.width / by, source.height / by, 0);

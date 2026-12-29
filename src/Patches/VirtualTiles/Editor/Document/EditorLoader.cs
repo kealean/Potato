@@ -474,6 +474,21 @@ internal sealed partial class EditorDocument
         return copies;
     }
 
+    // The decorations that the game gets.
+    private static List<Item> InGame(State state)
+    {
+        Span<byte> activeTypes = stackalloc byte[256];
+        var src = state.Decorations;
+        var result = new List<Item>(src.Count);
+        for (int i = 0, n = src.Count; i < n; i++)
+        {
+            var row = src[i];
+            if (row.Later != null ? row.Later.InGame : IsActive(row.Value, activeTypes))
+                result.Add(row);
+        }
+        return result;
+    }
+
     private void PublishFacade(State state, bool actions, bool decorations, bool settings)
     {
         if (settings)
@@ -511,14 +526,7 @@ internal sealed partial class EditorDocument
             var vector = new DecorationsArray<LevelEvent>();
             // DecorationsArray.Add notifies the installed scene, even while preparing a candidate.
             List<LevelEvent> entries = vector;
-            var src = state.Decorations;
-            var decRows = new List<Item>(src.Count);
-            for (int i = 0, n = src.Count; i < n; i++)
-            {
-                var row = src[i];
-                if (row.Later != null ? row.Later.InGame : IsActive(row.Value, activeTypes))
-                    decRows.Add(row);
-            }
+            var decRows = InGame(state);
             entries.Capacity = decRows.Count;
             entries.AddRange(Copies(decRows));
             Facade.decorations = vector;

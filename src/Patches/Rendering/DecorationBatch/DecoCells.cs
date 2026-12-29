@@ -10,8 +10,10 @@ namespace Potato;
 // only where something can show. The result is what the stock shader writes for a transparent texel, so no pixel changes.
 internal static partial class DecoBatch
 {
-    // One column of 64x64 cells per image, in a texture one column high.
+    // One block of 64x64 cells per image. Only the OpenGL program knows blocks below the first line.
     private const int CellColumns = 256;
+    private static int CellLimit => CellColumns * CellLines;
+    private static int CellLines => SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLCore ? 4 : 1;
     private static bool emptyCells;
     private static int cellColumns;
     private static RenderTexture cells;
@@ -21,6 +23,7 @@ internal static partial class DecoBatch
         internal bool Ready, AllEmpty, HasTrim;
         internal RectInt Trim;
         internal RectInt[] Opaque;
+        internal uint[] Filled;
     }
 
     // By instance ID, because a reference from here would keep textures that the game has dropped. The editor scans the images
@@ -43,14 +46,14 @@ internal static partial class DecoBatch
         for (int id = 0; id < store.Count; id++)
             if (rows[id].Owned && store.At(id).Sprite is { } sprite && sprite && sprite.texture is var texture &&
                 !cellSlots.ContainsKey(texture.GetInstanceID())) images[texture.GetInstanceID()] = texture;
-        if (cells && (!cells.IsCreated() || cellColumns + images.Count > CellColumns && images.Count != 0))
+        if (cells && (!cells.IsCreated() || cellColumns + images.Count > CellLimit && images.Count != 0))
         {
             // Another chart. Its images need the room, and the ones that both show are scanned again.
             ReleaseCells();
             CreateCells(store);
             return;
         }
-        if (!cells) cells = new RenderTexture(CellColumns * OpaqueCells, OpaqueCells, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
+        if (!cells) cells = new RenderTexture(CellColumns * OpaqueCells, CellLines * OpaqueCells, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
             { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point };
         if (!cells.IsCreated() && !cells.Create())
         {
@@ -79,11 +82,15 @@ internal static partial class DecoBatch
     private static void ApplyCellInfo(DecoStore store)
     {
         if (DecoStore.Editing || !cells) return;
+        // Also the images of rows that show later.
+        for (int id = 0; id < rows.Length; id++) if (rows[id].Owned) Image(store.At(id).Sprite);
         foreach (var shape in shapes.Values)
         {
             if (!cellMeta.TryGetValue(shape.Texture.GetInstanceID(), out var info) || !info.Ready) continue;
             if (info.Opaque != null && shape.Opaque == null)
                 shape.Opaque = new OpaqueParts { Requested = true, Ready = true, Rects = info.Opaque };
+            shape.Filled = info.Filled;
+            if (shape.Trimmed != null) shape.Trimmed.Filled = info.Filled;
             if (info.AllEmpty) { shape.AllEmpty = true; continue; }
             if (info.HasTrim && shape.Extent.Equals(Vector2.one) && (!repeats.TryGetValue(shape.Texture, out int bits) || bits == 0))
                 shape.Trim(info.Trim);
@@ -100,13 +107,13 @@ internal static partial class DecoBatch
         if (cellSlots.TryGetValue(key, out int slot)) return slot;
         cellSlots.Add(key, 0);
         // A smaller mip mixes texels from farther away than one neighbour.
-        if (cellColumns == CellColumns || texture.mipmapCount != 1 || texture.anisoLevel > 1) return 0;
+        if (cellColumns == CellLimit || texture.mipmapCount != 1 || texture.anisoLevel > 1) return 0;
         var sheet = cells;
         int column = cellColumns++;
         // The lookup costs a little for each pixel that shows. Compressed images are cheap to read and need more empty cells to gain.
         int enough = OpaqueCells * OpaqueCells * (texture.format == TextureFormat.DXT5 ? 5 : 2) / 8;
         var target = Cells(opaqueProgram, texture);
-        Graphics.CopyTexture(target, 0, 0, 0, 0, OpaqueCells, OpaqueCells, sheet, 0, 0, column * OpaqueCells, 0);
+        Graphics.CopyTexture(target, 0, 0, 0, 0, OpaqueCells, OpaqueCells, sheet, 0, 0, column % CellColumns * OpaqueCells, column / CellColumns * OpaqueCells);
         cellRequests++;
         AsyncGPUReadback.Request(target, 0, TextureFormat.RGBA32, request =>
         {
@@ -143,7 +150,8 @@ internal static partial class DecoBatch
                 AllEmpty = empty == OpaqueCells * OpaqueCells,
                 HasTrim = maxX >= minX && trim.width * trim.height < OpaqueCells * OpaqueCells * 3 / 4,
                 Trim = trim,
-                Opaque = opaqueRects
+                Opaque = opaqueRects,
+                Filled = FilledBlocks(i => data[i].r != 0)
             };
         });
         return 0;

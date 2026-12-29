@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.Serialization;
 using ADOFAI;
 using DG.Tweening;
@@ -103,6 +104,19 @@ internal sealed partial class VirtualFixture
         turned.m31 = 0;
         turned.m03 = float.NaN;
         Check(!MotionPasses.Still(turned, 1920, 1080, .375f), "A broken view");
+        // Both directions of the Movie blur together: every sample keeps its weight and its place.
+        foreach (float step in new[] { .5f, .73f, -1.4f, 2.08f, 11.7f, -31.4f })
+        {
+            int even = MovieBlur.Weigh(step, out int count);
+            Check(even <= count && count is > 0 and <= 20, $"Movie blur of {step} pixels reads {count} times");
+            double sum = 0, place = 0;
+            for (int i = 0; i < count; i++)
+            {
+                sum += MovieBlur.Steps[i].y;
+                place += MovieBlur.Steps[i].y * (MovieBlur.Steps[i].x + (i < even ? 0 : .5));
+            }
+            Check(Math.Abs(sum - 1) < 1e-5 && Math.Abs(place + .5 * step) < 1e-4 * Math.Max(1, Math.Abs(step)), $"Movie blur of {step} pixels");
+        }
         Console.WriteLine("Motion blur PASS");
     }
 
@@ -129,5 +143,21 @@ internal sealed partial class VirtualFixture
             Merges(image: Event(LevelEventType.AddDecoration, "components", "")) &&
             !Merges(image: Event(LevelEventType.AddDecoration, "components", "Script")), "Custom scripts keep the stock cameras");
         Console.WriteLine("Merged cameras PASS");
+        FrozenFilters();
+    }
+
+    // A frame that nobody sees is left out only while every filter keeps nothing but the usual clock.
+    private static void FrozenFilters()
+    {
+        foreach (var type in new[] { typeof(CameraFilterPackLegacy_Film_Grain), typeof(CameraFilterPackLegacy_Color_Sepia), typeof(CameraFilterPack_Color_Noise) })
+            Check(CameraChain.Inspect(type) == CameraChain.Clock.Own, $"{type.Name} keeps a clock");
+        foreach (var type in new[] { typeof(CameraFilterPackLegacy_Pixel_Pixelisation), typeof(VideoBloom) })
+            Check(CameraChain.Inspect(type) == CameraChain.Clock.None, $"{type.Name} keeps nothing");
+        foreach (var type in new[] { typeof(CameraFilterPack_3D_Fog_Smoke), typeof(CameraFilterPack_Rain_RainFX), typeof(UnityStandardAssets.ImageEffects.CameraMotionBlur) })
+            Check(CameraChain.Inspect(type) == CameraChain.Clock.Unknown, $"{type.Name} keeps more than a clock");
+        int[] kinds = new int[3];
+        foreach (var type in AccessTools.GetTypesFromAssembly(typeof(scrCamera).Assembly).Concat(AccessTools.GetTypesFromAssembly(typeof(CameraFilterPackLegacy_Film_Grain).Assembly)))
+            if (type.Name.StartsWith("CameraFilterPack", StringComparison.Ordinal) && FilterGpuPassModule.Render(type) != null) kinds[(int)CameraChain.Inspect(type)]++;
+        Console.WriteLine($"Filters of unseen frames PASS: {kinds[0]} keep nothing, {kinds[1]} a clock, {kinds[2]} more");
     }
 }

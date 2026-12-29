@@ -255,6 +255,29 @@ internal sealed partial class VirtualFixture
             Project(d, true);
             Check(Classify(d, false).Rows.All(row => !row), "Move beside a native blended row");
         }
+        // A planet that shows from floor 1 to floor 2 ties only with the images that show with it.
+        string hidden = ",\"visible\":false", planet = Object("Planet", 10).Replace("\"tag\"", "\"visible\":false,\"tag\"");
+        foreach (bool shown in new[] { false, true })
+        {
+            Write(new[] { Move(1, "y", "\"visible\":true"), Move(2, "y", "\"visible\":false"), Move(3, "late", "\"visible\":true") }, new[] {
+                Row("x", 10), shown ? planet.Replace("\"visible\":false,", "") : planet, Row("late", 10, hidden), Row("late", 10, hidden), Row("x", 11) });
+            using var d = Open(path);
+            Project(d, true);
+            var (rows, store) = Classify(d, false);
+            Check(rows.SequenceEqual(new[] { false, false, !shown, !shown, true }), "Rows beside a brief planet " + string.Join(",", store.Reasons));
+            Check(shown || store.Queue(0) is > DecoStore.FirstLayer and < 3000 && Ordered(store, rows) == 2, "Queue beside a brief planet");
+            Project(d);
+            var edit = Classify(d, true).Rows;
+            Check(!edit.Where((row, i) => !row && rows[i]).Any(), "Edit natives beside a brief planet");
+        }
+        // An image that shows with the planet at another depth as well would cover the batch there.
+        Write(new[] { Move(1, "y", "\"visible\":true"), Move(2, "x", "\"depth\":11"), Move(3, "y", "\"visible\":false") },
+            new[] { Row("x", 10), planet, Row("z", 10), Row("z", 11) });
+        using (var d = Open(path))
+        {
+            Project(d, true);
+            Check(Classify(d, false).Rows.All(row => !row), "Image that leaves a brief planet");
+        }
         var random = new System.Random(5);
         int total = 0;
         for (int trial = 0; trial < 40; trial++)

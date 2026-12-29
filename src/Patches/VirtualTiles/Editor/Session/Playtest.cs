@@ -6,6 +6,7 @@ using ADOFAI;
 using DG.Tweening;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.Scripting;
 using Runtime = Potato.VirtualTileRuntime;
 
 namespace Potato;
@@ -419,8 +420,37 @@ internal sealed partial class EditorSession
         if (Stage != EditorStage.StartingPlay) yield break;
         if (error != null) throw error;
         CheckSupport();
+        // Everything from here to the end of Play runs in one frame.
+        bool held = HoldCollections();
+        try { Enter(retry, clock); }
+        finally { if (held && GarbageCollector.GCMode == GarbageCollector.Mode.Disabled) GarbageCollector.GCMode = GarbageCollector.Mode.Enabled; }
+        if (Stage != EditorStage.StartingPlay) yield break;
+        Editor.editorDifficultySelector.SetChangeable(false);
+        Editor.buttonNoFail.interactable = Editor.buttonUnlockKeyLimiter.interactable = false;
+        if (!Persistence.showUnlockKeyLimiterButton && ADOBase.controller.unlockKeyLimiter)
+            unlock(Editor, false, false);
+        if (RDC.auto || !ADOBase.controller.unlockKeyLimiter) Editor.buttonUnlockKeyLimiter.gameObject.SetActive(false);
+        game.decManager.ShowEmptyDecorations(false);
+        if (SameAssets()) playAssets.Toggle(false);
+        else game.decManager.ToggleClickableBoxColliderForLevelEditor(false);
+        if (Persistence.GetHideCursorWhilePlaying()) Cursor.visible = false;
+        game.isLoading = false;
+        Stage = EditorStage.Playing;
+    }
+
+    // A collection of a large chart takes a quarter of a second here and frees little. GcPace collects in small steps once play begins.
+    private static bool HoldCollections()
+    {
+        if (!Main.Settings.GcAndResourceSweepOpt || GcStutterManagerModule.HasConflict || !GarbageCollector.isIncremental || GarbageCollector.GCMode != GarbageCollector.Mode.Enabled ||
+            GC.GetTotalMemory(false) > (long)SystemInfo.systemMemorySize << 18) return false;
+        GarbageCollector.GCMode = GarbageCollector.Mode.Disabled;
+        return true;
+    }
+
+    private void Enter(bool retry, EditorClock clock)
+    {
         Runtime.PrepareAttempt(start);
-        DecoStore.PreparePlay(game, Document.Revision, clock, filter);
+        DecoStore.PreparePlay(game, Document.StateId, clock, filter);
         // Capture the final native rows. A retry keeps the first snapshot.
         if (!retry) CaptureAssets();
         int conditional = VirtualAttachmentsBridge.Conditional(start);
@@ -443,18 +473,6 @@ internal sealed partial class EditorSession
             maker.DrawMultiPlanet(true);
         }
         finally { pool.Release(condition); pool.Release(pin); }
-        if (Stage != EditorStage.StartingPlay) yield break;
-        Editor.editorDifficultySelector.SetChangeable(false);
-        Editor.buttonNoFail.interactable = Editor.buttonUnlockKeyLimiter.interactable = false;
-        if (!Persistence.showUnlockKeyLimiterButton && ADOBase.controller.unlockKeyLimiter)
-            unlock(Editor, false, false);
-        if (RDC.auto || !ADOBase.controller.unlockKeyLimiter) Editor.buttonUnlockKeyLimiter.gameObject.SetActive(false);
-        game.decManager.ShowEmptyDecorations(false);
-        if (SameAssets()) playAssets.Toggle(false);
-        else game.decManager.ToggleClickableBoxColliderForLevelEditor(false);
-        if (Persistence.GetHideCursorWhilePlaying()) Cursor.visible = false;
-        game.isLoading = false;
-        Stage = EditorStage.Playing;
     }
 
     internal bool BeginPlay(int id, bool remake)

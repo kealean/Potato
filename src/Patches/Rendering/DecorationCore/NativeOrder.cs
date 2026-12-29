@@ -20,7 +20,27 @@ internal sealed partial class DecoStore
         // Stock draws text last. The batch draws blended images at 3001.
         if (blended) OrderText(textMaterial = new Material(Canvas.GetDefaultCanvasMaterial()) { hideFlags = HideFlags.HideAndDontSave, renderQueue = 3002 });
         if (layers != null) for (int id = 0; id < Count; id++) if (layers[id] != 0) Place(id, Queue(id));
+        if (guests != null) foreach (var guest in guests) OrderHosts(guest);
         OrderMasks();
+    }
+
+    private static void FollowGuest(scrObjectDecoration __instance)
+    {
+        if (Current is not { guests: { } guests } store) return;
+        foreach (var guest in guests)
+            if (ReferenceEquals(store.states[guest.Id].Native, __instance)) store.OrderHosts(guest);
+    }
+
+    private void OrderHosts(Guest guest)
+    {
+        if (layers == null) return;
+        foreach (int id in guest.Hosts)
+        {
+            bool shown = false;
+            foreach (var other in guests)
+                shown |= other.Hosts.Contains(id) && states[other.Id].Native is scrObjectDecoration { planetObject: { } planet } && planet && planet.activeSelf;
+            if (layers[id] != 0) Place(id, shown ? 3000 : Queue(id));
+        }
     }
 
     // Everything above draws earlier than in stock. A mask that stayed behind would miss the rows at the depths of its ends.

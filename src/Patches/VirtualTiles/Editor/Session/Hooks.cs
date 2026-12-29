@@ -208,6 +208,7 @@ internal sealed partial class EditorSession
     private static void FinishState(scnEditor __instance, bool __runOriginal)
     {
         var session = Current;
+        if (session != null && session.Owns(__instance)) session.PrepareNextPlay();
         if (!__runOriginal || session?.beforeScope is not EditorSelection before || !session.Owns(__instance) ||
             session.Stage != EditorStage.Editing || __instance.changingState != 0 || __instance.userIsEditingAnInputField ||
             Input.GetMouseButton(0)) return;

@@ -203,6 +203,8 @@ internal sealed partial class DecoStore
     private scrDecoration CreateNative(int id, bool replay, bool bulk = false)
     {
         ref var s = ref states[id];
+        // Its image did not load. Check again before the next play.
+        if (!replay) prepared = null;
         int index = 0;
         if (!bulk)
             for (int i = 0; i < id; i++) if (states[i].Native is not null) index++;

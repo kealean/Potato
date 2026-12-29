@@ -58,7 +58,7 @@ internal sealed partial class DecoStore
     // the sorting layer of the players' planets, where no image is.
     private static bool Unsorted(LevelEvent e) => e.eventType == E.AddObject && ObjectTypeField.Get<ObjectDecorationType>(e) switch
     {
-        ObjectDecorationType.Planet => scnGame.instance?.levelData?.legacyTween == true,
+        ObjectDecorationType.Planet => given is { } known ? known.LegacyTween : scnGame.instance?.levelData?.legacyTween == true,
         ObjectDecorationType.PlayerBubble => true,
         _ => false
     };
@@ -174,8 +174,9 @@ internal sealed partial class DecoStore
     {
         if (string.IsNullOrWhiteSpace(text)) return true;
         var e = s.Source;
-        var level = scnGame.instance?.levelData;
-        if (level == null || level.version > 12 ||
+        var (version, camZoom) = given is { } known ? (known.Version, known.CamZoom) :
+            scnGame.instance?.levelData is { } level ? (level.version, level.camZoom) : (int.MaxValue, 0);
+        if (version > 12 ||
             GDMiniJSON.Json.Deserialize("{" + text.Trim() + "}") is not Dictionary<string, object> { Count: 1 } root ||
             !root.TryGetValue("scrLockToCamera", out var component) ||
             component is not Dictionary<string, object> { Count: 3 } fields ||
@@ -185,7 +186,7 @@ internal sealed partial class DecoStore
         var size = ScaleField.Get<Vector2>(e);
         bool migratedRotation = rotation && Math.Abs(size.x - size.y) < .001f;
         if (LockRotationField.Get<bool>(e) != migratedRotation ||
-            LockScaleField.Get<bool>(e) != scale || scale && ScaleMultiplierField.Get<float>(e) != level.camZoom / 240f ||
+            LockScaleField.Get<bool>(e) != scale || scale && ScaleMultiplierField.Get<float>(e) != camZoom / 240f ||
             !e.ContainsKey("lockPos") || LockPosField.Get<bool>(e) != position ||
             position && !ParallaxField.Get<Vector2>(e).Equals(new Vector2(100, 100))) return false;
         s.ChildPosition = position;
@@ -287,16 +288,18 @@ internal sealed partial class DecoStore
 
     private static bool StockText(scrDecorationManager manager)
     {
+        if (given is { } known) return known.StockText;
         var text = manager?.prefab_textDecoration?.GetComponent<scrTextDecoration>()?.text;
         return manager is null || text && text.material.renderQueue == 3000;
     }
 
     // Edit classifies the initial state only. Nothing moves until Play.
-    internal bool[] Classify(VirtualFloorStore floors, bool edit = false, bool interleave = true)
+    internal bool[] Classify(VirtualFloorStore floors, bool edit = false, bool interleave = true, bool? floorObjects = null)
     {
         Reasons = new Reject[Count];
         Cause = new int[Count];
         Slots = new();
+        ties = null;
         var inert = new bool[Count];
         // A mask draws no colour, so it blocks its depth only when a move can turn it into an image.
         var source = new bool[Count];
@@ -307,7 +310,8 @@ internal sealed partial class DecoStore
         var independentScale = new bool[Count];
         var drawable = new HashSet<long>(Count);
         var manifest = Restrictions(floors, edit);
-        if (!edit && manager is not null) kit ??= FloorObjectKit.Create(manager);
+        if (manager is not null && floorObjects == null) kit ??= FloorObjectKit.Create(manager);
+        bool withKit = floorObjects ?? kit != null;
         bool stockText = StockText(manager);
         layered = interleave ? new bool[Count] : null;
         int lastSlot = int.MinValue;
@@ -374,7 +378,7 @@ internal sealed partial class DecoStore
                             DecorationBlendMode.Overlay or DecorationBlendMode.SoftLight or DecorationBlendMode.Multiply) ? Reject.Blend : Reject.None;
                 }
             }
-            if (kit != null && type == E.AddObject && FloorObject.Supports(e)) { own = Reject.None; states[id].External = true; }
+            if (withKit && type == E.AddObject && FloorObject.Supports(e)) { own = Reject.None; states[id].External = true; }
             if (own != Reject.None) RejectRow(id, own);
             else if (manifest.Script) RejectRow(id, Reject.NativeReader);
             hidden[id] = idle[id] = !e.visible;
@@ -384,7 +388,7 @@ internal sealed partial class DecoStore
             if (!isAddDeco) maskType = MaskingTypeField.Get<MaskingType>(e);
             if (maskType == MaskingType.Mask) (maskSources ??= new()).Add(id);
             source[id] = IsObject(e) || isAddDeco && maskType == MaskingType.Mask;
-            inert[id] = source[id] || own == Reject.Particle || Unsorted(e) ||
+            inert[id] = source[id] || own == Reject.Particle || Unsorted(e) || edit && !e.visible && Planet(e) ||
                 interleave && own == Reject.Text && stockText && string.IsNullOrWhiteSpace(ComponentsField.Get<string>(e));
             if (layered != null && isAddDeco && blendMode == DecorationBlendMode.None)
             {
@@ -402,7 +406,7 @@ internal sealed partial class DecoStore
             }
             var size = own == Reject.None ? ScaleField.Get<Vector2>(e) : Vector2.one;
             Reserve(id, DepthField.Get<int>(e), Reasons[id] != Reject.None ||
-                (edit ? size.x != 0 && size.y != 0 && OpacityField.Get<float>(e) != 0 : !size.Equals(Vector2.zero)));
+                (edit ? e.visible && size.x != 0 && size.y != 0 && OpacityField.Get<float>(e) != 0 : !size.Equals(Vector2.zero)));
         }
         if (maskSources != null)
             for (int i = 0; i < maskSources.Count; i++)
@@ -497,6 +501,7 @@ internal sealed partial class DecoStore
                     foreach (var id in ids) RejectRow(id, Reject.IndexLimit);
         var loaded = refreshed;
         string directory = Path.GetDirectoryName(game.levelPath);
+        HashSet<int> missing = null;
         string lastName = null;
         TextureManager.CustomSprite lastImage = null;
         TextureManager.CustomSprite Load(string name)
@@ -531,8 +536,9 @@ internal sealed partial class DecoStore
             if (image == null || !image.sprite || !image.texture)
             {
                 RejectRow(id, Reject.Missing);
-                // A row that never shows blocks no image of its depth.
-                if (!edit && idle[id]) groups[id] = null;
+                // The game shows its default image instead, except while the editor plays.
+                var e = s.Source;
+                if (!edit && idle[id] || (edit || preparing.HasValue) && (!e.visible || OpacityField.Get<float>(e) == 0)) (missing ??= new()).Add(id);
                 continue;
             }
             Setup(ref s, image, floors.Count);
@@ -550,6 +556,7 @@ internal sealed partial class DecoStore
             if (edit) continue;
             foreach (int id in Resolve(TagField.Get<string>(e)))
             {
+                if (image != null && image.sprite) missing?.Remove(id);
                 if (!eligible[id] || states[id].External) continue;
                 states[id].CanSwap = true;
                 var next = states[id];
@@ -557,6 +564,8 @@ internal sealed partial class DecoStore
                 if (!ImageFile(name) || !DecoBatch.Supports(in next)) RejectRow(id, Reject.Swap, i);
             }
         }
+        // These draw nothing, so they block no image of their depth.
+        if (missing != null) foreach (int id in missing) groups[id] = null;
         files = new string[loaded.Count];
         loaded.Keys.CopyTo(files, 0);
         return CloseSlots();

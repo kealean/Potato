@@ -295,6 +295,12 @@ internal sealed partial class VirtualFloorStore
         Program = cache;
     }
 
+    // The program that another store compiled from the same rows. RestoreProgram compares everything else that it depends on.
+    internal void TakeProgram(VirtualFloorStore other)
+    {
+        if (other.indexCache != null) indexCache = other.indexCache;
+    }
+
     internal bool RestoreProgram(long revision, EditorClock clock, E filter)
     {
         var cache = indexCache;

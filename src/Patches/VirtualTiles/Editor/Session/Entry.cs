@@ -236,7 +236,28 @@ internal sealed partial class EditorSession
     private void PrepareAhead()
     {
         (Document as EditorDocument)?.BuildRows();
+        onScreen = true;
         if (Stage == EditorStage.Editing) (View as EditorView)?.WarmAhead();
+    }
+
+    private bool onScreen;
+    private long idleState = -1;
+    private double idleSince = double.NegativeInfinity;
+
+    // Every frame. An edit is worth it only after a break, because the next one makes the work useless.
+    private void PrepareNextPlay()
+    {
+        if (!onScreen || Stage != EditorStage.Editing || Document is not EditorDocument document) return;
+        document.TakeAhead();
+        if (document.AheadState == document.StateId) return;
+        double now = UnityEngine.Time.realtimeSinceStartupAsDouble;
+        if (idleState != document.StateId)
+        {
+            if (idleState != -1) idleSince = now;
+            idleState = document.StateId;
+        }
+        if (now - idleSince < 2) return;
+        document.PrepareAhead(game, Clock(true), GCS.filteredEvent);
     }
 
     private static IEnumerator Open(scnEditor editor, string path, bool create)
