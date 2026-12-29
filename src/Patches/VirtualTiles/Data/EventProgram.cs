@@ -98,7 +98,9 @@ internal sealed partial class VirtualFloorStore
         commands.Add(new VirtualEvent { Type = E.MoveCamera, SourceId = -1, DisableIfMin = !cameraLow });
         bool checkHitbox = !hasManager || hitboxTags.Count != 0;
         bool hasInputEvents = false;
-        for (int pass = 0; pass < 2; pass++)
+        // Most charts have no event with a background image.
+        int passes = Array.Exists(read, static r => r.Image) ? 2 : 1;
+        for (int pass = 0; pass < passes; pass++)
         {
             bool image = pass == 1;
             var repeat = new Dictionary<(int, string), LevelEvent>();
