@@ -316,6 +316,7 @@ internal sealed partial class VirtualFloorStore
         commands.AddRange(cache.Commands);
         prep.AddRange(cache.Prep);
         timed.AddRange(cache.Timed);
+        ordered = true;
         foreach (var pair in cache.Buckets) buckets.Add(pair.Key, pair.Value);
         foreach (var pair in cache.Inputs) inputs.Add(pair.Key, pair.Value);
         hitboxCommands.UnionWith(cache.HitboxCommands);
