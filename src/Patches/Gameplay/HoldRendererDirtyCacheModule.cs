@@ -28,6 +28,8 @@ public sealed class HoldRendererDirtyCacheModule : IPotatoModule
         internal Material material;
         internal scrFloor head, start, tail;
         internal Transform headAt, startAt, tailAt;
+        private FloorRenderer headSkin, tailSkin;
+        private Transform headSkinAt, tailSkinAt;
         internal bool geometry, color, fill, enabledKnown, enabled;
         internal Vector3 a, b, c, end;
         internal float widthA, widthC, tileSize, startScale, endScale, startSize, endSize;
@@ -35,6 +37,15 @@ public sealed class HoldRendererDirtyCacheModule : IPotatoModule
         internal Color tint;
         internal float completion, startAlpha, endAlpha;
         internal Vector3[] circle;
+
+        internal float HeadWidth(scrFloor h) => Width(ref headSkin, ref headSkinAt, h.floorRenderer);
+        internal float TailWidth(scrFloor t) => Width(ref tailSkin, ref tailSkinAt, t.floorRenderer);
+
+        private static float Width(ref FloorRenderer known, ref Transform at, FloorRenderer skin)
+        {
+            if (!ReferenceEquals(known, skin)) (known, at) = (skin, skin.transform);
+            return at.localScale.x;
+        }
 
         internal void Invalidate() => geometry = color = fill = enabledKnown = false;
 
@@ -213,7 +224,7 @@ public sealed class HoldRendererDirtyCacheModule : IPotatoModule
         s.Bind(hold, head, tail);
         float size = scrController.instance.tileSize;
         Vector3 a = s.headAt.position, b = s.startAt.position, c = s.tailAt.position;
-        float left = head.floorRenderer.transform.localScale.x, right = tail.floorRenderer.transform.localScale.x;
+        float left = s.HeadWidth(head), right = s.TailWidth(tail);
         bool boundsDirty = !s.geometry || !Same(s.a, a) || !Same(s.b, b) || !Same(s.c, c);
         if (!boundsDirty && SameBits(s.widthA, left) && SameBits(s.widthC, right) && SameBits(s.tileSize, size) &&
             SameBits(s.startScale, start.radiusScale) && SameBits(s.endScale, tail.radiusScale) &&
@@ -292,12 +303,12 @@ public sealed class HoldRendererDirtyCacheModule : IPotatoModule
         if (!bound) s = cache.GetOrCreateValue(hold);
         if (!fromUpdate) s.Invalidate();
         var tail = Tail(hold);
-        if (!hold.m_mesh || !hold.m_meshRenderer || !tail) return false;
+        if (!bound && (!hold.m_mesh || !hold.m_meshRenderer || !tail)) return false;
         var head = Head(hold);
         var start = hold.startFloor;
         if (!bound) s.Bind(hold, head, tail);
-        float left = s.geometry ? s.widthA : head.floorRenderer.transform.localScale.x;
-        float right = s.geometry ? s.widthC : tail.floorRenderer.transform.localScale.x;
+        float left = s.geometry ? s.widthA : s.HeadWidth(head);
+        float right = s.geometry ? s.widthC : s.TailWidth(tail);
         bool visible = !((head.opacity <= 0f || left <= 0f) && (tail.opacity <= 0f || right <= 0f));
         if (!s.enabledKnown || s.enabled != visible)
         {

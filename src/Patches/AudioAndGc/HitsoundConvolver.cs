@@ -124,6 +124,46 @@ internal sealed unsafe class HitsoundFft
         }
     }
 
+    private static HitsoundFft last;
+
+    // Main thread. The tables never change, so every plan can share them.
+    internal static HitsoundFft For(int atLeast) =>
+        last != null && last.Size >= atLeast && last.Size / 2 < atLeast ? last : last = new HitsoundFft(atLeast);
+
+    // What Run gives for one real sample in an empty block. Each stage fills the other half of what the last one made,
+    // with the same products, so the block needs no clearing.
+    internal void Impulse(float[] x, int at, float gain)
+    {
+        int j = reversed[at];
+        fixed (float* px = x, pcos = cos, psin = sin)
+        {
+            px[j * 2] = gain;
+            px[j * 2 + 1] = 0;
+            for (int half = 1; half < Size; half <<= 1)
+            {
+                float* low = px + (j & -half & ~half) * 2, high = low + half * 2;
+                if ((j & half) == 0)
+                {
+                    Buffer.MemoryCopy(low, high, half * 8, half * 8);
+                    continue;
+                }
+                int step = Size / (half << 1);
+                for (int k = 0; k < half; k++, low += 2, high += 2)
+                {
+                    float wr = pcos[k * step], wi = psin[k * step], br = high[0], bi = high[1];
+                    // Run turns by exactly 90 degrees here.
+                    if (half == 2 && k == 1) { wr = 0; wi = -1; }
+                    float r = br * wr - bi * wi;
+                    float im = br * wi + bi * wr;
+                    low[0] = r;
+                    low[1] = im;
+                    high[0] = -r;
+                    high[1] = -im;
+                }
+            }
+        }
+    }
+
     // In place, interleaved real and imaginary parts. The inverse is not scaled.
     internal void Run(float[] x, bool inverse)
     {
@@ -241,7 +281,7 @@ internal sealed unsafe class HitsoundConvolver
     {
         this.block = block > 0 ? block : 1024;
         blockChunks = (this.block + VolStep - 1) >> VolStepShift;
-        fft = new HitsoundFft(this.block * 2);
+        fft = HitsoundFft.For(this.block * 2);
         trains = new HitsoundTrain[source.Count];
         source.CopyTo(trains, 0);
         history = 1;
@@ -387,19 +427,21 @@ internal sealed unsafe class HitsoundConvolver
 
             if (!(train.Filled[slot] = i < end)) continue;
             var x = train.Input[slot];
-            Array.Clear(x, 0, x.Length);
+            bool single = end - i == 1;
+            if (single) fft.Impulse(x, (int)(onsets[i].At - start), onsets[i].Gain);
+            else Array.Clear(x, 0, x.Length);
             if (back == 0)
             {
                 for (; i < end; i++)
                 {
                     var onset = onsets[i];
                     int rel = (int)(onset.At - start);
-                    x[rel * 2] = onset.Gain;
+                    if (!single) x[rel * 2] = onset.Gain;
                     int chunk = rel >> VolStepShift;
                     if (onset.MaxVol > blockChunkVol[chunk]) blockChunkVol[chunk] = onset.MaxVol;
                 }
             }
-            else
+            else if (!single)
             {
                 for (; i < end; i++)
                 {
@@ -407,7 +449,7 @@ internal sealed unsafe class HitsoundConvolver
                     x[(int)(onset.At - start) * 2] = onset.Gain;
                 }
             }
-            fft.Run(x, false);
+            if (!single) fft.Run(x, false);
         }
     }
 

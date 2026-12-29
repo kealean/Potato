@@ -1,6 +1,5 @@
 using System;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.Scripting;
 
 namespace Potato;
@@ -76,8 +75,6 @@ internal static class GcPace
         {
             hooked = true;
             Application.quitting += End;
-            Application.focusChanged += FocusChanged;
-            SceneManager.sceneUnloaded += SceneUnloaded;
         }
         playing = true;
         GarbageCollector.GCMode = GarbageCollector.Mode.Manual;
@@ -92,13 +89,6 @@ internal static class GcPace
         checks = 0;
     }
 
-    private static void FocusChanged(bool focused)
-    {
-        if (!focused) End();
-    }
-
-    private static void SceneUnloaded(Scene _) => End();
-
     internal static void End()
     {
         if (!playing) return;
@@ -107,15 +97,5 @@ internal static class GcPace
         seen = -1;
         if (GarbageCollector.incrementalTimeSliceNanoseconds == slice) GarbageCollector.incrementalTimeSliceNanoseconds = normal;
         if (GarbageCollector.GCMode == GarbageCollector.Mode.Manual) GarbageCollector.GCMode = GarbageCollector.Mode.Enabled;
-    }
-
-    internal static void Shutdown()
-    {
-        End();
-        if (!hooked) return;
-        hooked = false;
-        Application.quitting -= End;
-        Application.focusChanged -= FocusChanged;
-        SceneManager.sceneUnloaded -= SceneUnloaded;
     }
 }

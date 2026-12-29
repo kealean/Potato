@@ -40,23 +40,10 @@ public readonly ref struct ScratchLease<T> where T : class
 
 public static class ScratchList<T>
 {
-    private const int MaxRetained = 4096;
-
-    public static ScratchLease<List<T>> Rent() => new(static () => new List<T>(), static list =>
-    {
-        list.Clear();
-        if (list.Capacity > MaxRetained) list.Capacity = 0;
-    });
+    public static ScratchLease<List<T>> Rent() => new(static () => new List<T>(), static list => list.Clear());
 }
 
 public static class ScratchHashSet<T>
 {
-    private const int MaxRetained = 4096;
-
-    public static ScratchLease<HashSet<T>> Rent() => new(static () => new HashSet<T>(), static set =>
-    {
-        bool oversized = set.Count > MaxRetained;
-        set.Clear();
-        if (oversized) set.TrimExcess();
-    });
+    public static ScratchLease<HashSet<T>> Rent() => new(static () => new HashSet<T>(), static set => set.Clear());
 }

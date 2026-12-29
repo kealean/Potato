@@ -189,6 +189,15 @@ static partial class Program
                 fft.Run(data, true);
                 for (int i = 0; i < data.Length; i++)
                     Require(Math.Abs(data[i] / n - orig[i]) < 1e-4f, $"HitsoundFft roundtrip N={n} at {i}");
+                for (int at = 0; at < n; at += n < 2048 ? 1 : 97)
+                {
+                    Array.Clear(data, 0, data.Length);
+                    data[at * 2] = .3f + at;
+                    fft.Run(data, false);
+                    for (int i = 0; i < orig.Length; i++) orig[i] = float.NaN;
+                    fft.Impulse(orig, at, .3f + at);
+                    Require(data.AsSpan().SequenceEqual(orig), $"HitsoundFft impulse N={n} at {at}");
+                }
             }
             var pcm1 = new HitsoundPcm(new[] { 0.5f, -0.25f, 0.25f, 0.125f }, 2, 44100, 44100);
             var pcm2 = new HitsoundPcm(new[] { -0.125f, 0.5f, 0.75f, -0.5f }, 2, 44100, 44100);
@@ -203,6 +212,15 @@ static partial class Program
             Require(Math.Abs(mixBlock[20] - 0.5f) < 1e-4f && Math.Abs(mixBlock[21] - (-0.25f)) < 1e-4f &&
                 Math.Abs(mixBlock[22] - (0.25f - 0.0625f)) < 1e-4f && Math.Abs(mixBlock[23] - (0.125f + 0.25f)) < 1e-4f &&
                 Math.Abs(mixBlock[24] - 0.375f) < 1e-4f && Math.Abs(mixBlock[25] - (-0.25f)) < 1e-4f, "HitsoundConvolver overlap parity");
+            var offline = new OfflineHitsounds(44100);
+            var mixBuffer = AccessTools.Field(typeof(OfflineHitsounds), "buffer");
+            offline.Mix(0, new double[666], 2, 1);
+            object firstBuffer = mixBuffer.GetValue(offline);
+            offline.Mix(333, new double[668], 2, 1);
+            offline.Mix(667, new double[666], 2, 1);
+            Require(ReferenceEquals(firstBuffer, mixBuffer.GetValue(offline)), "OfflineHitsounds keeps both frame lengths");
+            using (var lease = ScratchList<int>.Rent()) for (int i = 0; i < 5000; i++) lease.Value.Add(i);
+            using (var lease = ScratchList<int>.Rent()) Require(lease.Value.Capacity >= 5000, "ScratchList keeps its capacity");
             var lvl = new HitsoundLeveler(44100);
             var zeros = new float[256];
             lvl.Run(zeros, 2);
