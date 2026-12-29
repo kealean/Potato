@@ -212,6 +212,13 @@ static partial class Program
             Require(Math.Abs(mixBlock[20] - 0.5f) < 1e-4f && Math.Abs(mixBlock[21] - (-0.25f)) < 1e-4f &&
                 Math.Abs(mixBlock[22] - (0.25f - 0.0625f)) < 1e-4f && Math.Abs(mixBlock[23] - (0.125f + 0.25f)) < 1e-4f &&
                 Math.Abs(mixBlock[24] - 0.375f) < 1e-4f && Math.Abs(mixBlock[25] - (-0.25f)) < 1e-4f, "HitsoundConvolver overlap parity");
+            var offline = new OfflineHitsounds(44100);
+            var mixBuffer = AccessTools.Field(typeof(OfflineHitsounds), "buffer");
+            offline.Mix(0, new double[666], 2, 1);
+            object firstBuffer = mixBuffer.GetValue(offline);
+            offline.Mix(333, new double[668], 2, 1);
+            offline.Mix(667, new double[666], 2, 1);
+            Require(ReferenceEquals(firstBuffer, mixBuffer.GetValue(offline)), "OfflineHitsounds keeps both frame lengths");
             var lvl = new HitsoundLeveler(44100);
             var zeros = new float[256];
             lvl.Run(zeros, 2);
