@@ -23,7 +23,7 @@ internal static class MotionPasses
     private static CommandBuffer commands;
     // What the commands were written for.
     private static RenderTexture depthTexture;
-    private static bool tested;
+    private static bool tested, stockGather;
     private static int stamp;
 
     // Once for each start of the game, while a scene loads.
@@ -31,17 +31,28 @@ internal static class MotionPasses
     {
         if (tested || !scrCamera.instance || !scrCamera.instance.TryGetComponent(out CameraMotionBlur fx) || !fx.shader || !fx.noiseTexture) return;
         tested = true;
-        if (GpuPrograms.LoadDirect3D11(_ => true, "motionblur") is not { } shaders) return;
+        if (GpuPrograms.Load(SpecialProgram.Bundle, _ => true, "motionblur") is not { } shaders) return;
         material = new Material(shaders[0]) { hideFlags = HideFlags.HideAndDontSave };
         var clock = System.Diagnostics.Stopwatch.StartNew();
         bool same = false;
-        try { same = MotionPassesTest.Run(fx.shader, fx.noiseTexture); }
+        stockGather = false;
+        try
+        {
+            same = MotionPassesTest.Run(fx.shader, fx.noiseTexture);
+            if (!same)
+            {
+                Main.Warn("Motion blur self-test failed. Testing the optimized neighbour pass with the game's gather.");
+                Release();
+                stockGather = true;
+                same = MotionPassesTest.Run(fx.shader, fx.noiseTexture);
+            }
+        }
         finally
         {
             Release();
             if (!same) Object.DestroyImmediate(material);
         }
-        if (same) Main.Log($"Motion blur self-test: exact, {clock.ElapsedMilliseconds} ms");
+        if (same) Main.Log($"Motion blur self-test: {(stockGather ? "neighbours" : "all passes")} exact, {clock.ElapsedMilliseconds} ms");
         else Main.Warn("The motion blur keeps the game's own passes: the self-test failed.");
     }
 
@@ -61,22 +72,23 @@ internal static class MotionPasses
     {
         bool same = speed && speed.width == width && speed.height == height && speed.graphicsFormat == format &&
             tiles.width == across && tiles.height == down;
-        if (same && speed.IsCreated() && tiles.IsCreated() && near.IsCreated() && seen.IsCreated())
+        if (same && speed.IsCreated() && tiles.IsCreated() && near.IsCreated() && (stockGather || seen.IsCreated()))
             return speed;
         Release();
         speed = Image(width, height, format);
         tiles = Image(across, down, format);
         near = Image(across, down, format);
-        seen = Image(1, 1, GraphicsFormat.R32_SFloat, true);
-        if (!speed.Create() || !tiles.Create() || !near.Create() || !seen.Create())
+        if (!stockGather) seen = Image(1, 1, GraphicsFormat.R32_SFloat, true);
+        if (!speed.Create() || !tiles.Create() || !near.Create() || !stockGather && !seen.Create())
         {
             Release();
             return null;
         }
+        material.SetTexture(tilesId, tiles);
+        if (stockGather) return speed;
         material.SetTexture(FilterChain.Velocity, speed);
         material.SetTexture(FilterChain.Neighbours, near);
         material.SetTexture(seenId, seen);
-        material.SetTexture(tilesId, tiles);
         Graphics.SetRenderTarget(seen);
         GL.Clear(false, true, Color.clear);
         stamp = 0;
@@ -111,12 +123,20 @@ internal static class MotionPasses
         Graphics.Blit(speed, tiles, game, GameTiles);
         // A new number instead of clearing the old answer.
         stamp = stamp % 8388607 + 1;
-        material.SetFloat(stampId, stamp);
-        material.SetFloat(FilterChain.Jitter, jitter);
-        material.SetFloat(FilterChain.SoftZ, softness);
-        material.SetTexture(FilterChain.Noise, noise);
+        var gather = stockGather ? game : material;
+        gather.SetFloat(FilterChain.Jitter, jitter);
+        gather.SetFloat(FilterChain.SoftZ, softness);
+        gather.SetTexture(FilterChain.Noise, noise);
+        if (!stockGather) material.SetFloat(stampId, stamp);
         if (commands == null || !ReferenceEquals(depth, depthTexture)) Record(depth);
         Graphics.ExecuteCommandBuffer(commands);
+        if (stockGather)
+        {
+            game.SetTexture(FilterChain.Velocity, speed);
+            game.SetTexture(FilterChain.Neighbours, near);
+            Graphics.Blit(source, output, game, 4);
+            return;
+        }
         Graphics.Blit(source, output, material, still ? StillPass : MovingPass);
         Graphics.Blit(source, output, material, DeepPass);
     }
@@ -128,10 +148,13 @@ internal static class MotionPasses
         commands.Clear();
         void Cover(int pass) => commands.DrawProcedural(Matrix4x4.identity, material, pass, MeshTopology.Triangles, 3);
         // The colours stay as they are. The depth test finds the pixels that something stands in.
-        commands.SetRenderTarget(speed, depth);
-        commands.SetRandomWriteTarget(1, seen);
-        Cover(SeenPass);
-        commands.ClearRandomWriteTargets();
+        if (!stockGather)
+        {
+            commands.SetRenderTarget(speed, depth);
+            commands.SetRandomWriteTarget(1, seen);
+            Cover(SeenPass);
+            commands.ClearRandomWriteTargets();
+        }
         commands.SetRenderTarget(near);
         Cover(NearPass);
     }

@@ -637,6 +637,12 @@ public static partial class PlayerCheck
         Log($"{SystemInfo.graphicsDeviceVersion}; vertex storage buffers {SystemInfo.maxComputeBufferInputsVertex}");
         Check(SystemInfo.maxComputeBufferInputsVertex > 0, "vertex storage buffers");
         Check((bool)AccessTools.Method(typeof(DecoBatch), "ProgramReady").Invoke(null, null), "decoration programs");
+        foreach (var (field, count) in new[] { ("smallPrograms", 8), ("blendCellPrograms", 6), ("hwBlendPrograms", 8) })
+            Check(AccessTools.Field(typeof(DecoBatch), field).GetValue(null) is Shader[] shaders && shaders.Length == count, field);
+        Check(AccessTools.Field(typeof(FilterFusion), "joins").GetValue(null) is Dictionary<int, int> runs && runs.Count > 0,
+            "no specialized filter passes passed the pixel test");
+        Check(AccessTools.Field(typeof(MotionPasses), "material").GetValue(null) is Material blur && blur &&
+            !(bool)AccessTools.Field(typeof(MotionPasses), "stockGather").GetValue(null), "motion blur fell back to stock passes");
         program45 = AccessTools.Field(typeof(DecoBatch), "legacyProgram").GetValue(null);
         Assets45();
         yield return null;

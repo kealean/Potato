@@ -1,8 +1,8 @@
-"""Build the embedded Direct3D 11, Vulkan and Metal programs with Unity's own shader compiler.
+"""Build the embedded desktop programs with Unity's own shader compiler.
 
 Usage: python3 BuildPortable.py /path/to/6000.3.25f1/Editor/Unity
-Needs that exact editor, activated, with Windows and Mac Mono build support. It works on every editor host.
-Only a temporary project is written, apart from PortablePrograms.cs beside this file.
+Needs that exact editor, activated, with Linux, Windows and Mac Mono build support.
+Writes PortablePrograms.cs and the OpenGL Core SpecialProgram.cs.
 """
 import base64
 import re
@@ -14,6 +14,7 @@ from pathlib import Path
 VERSION = "6000.3.25f1"
 BUILD = """
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.Rendering;
 using UnityEngine;
@@ -23,10 +24,13 @@ public static class Build
 {
     public static void Run()
     {
-        var names = new[] { "FloorInstance", "FloorChunk", "DecoLegacy", "DecoModern", "DecoBlend1", "DecoBlend2",
+        var common = new[] { "FloorInstance", "FloorChunk", "DecoLegacy", "DecoModern", "DecoBlend1", "DecoBlend2",
             "DecoBlend3", "DecoBlend4", "DecoBlend5", "DecoBlend6", "DecoOpaque", "FilterFuse0", "FilterFuse1", "FilterFuse2", "FilterFuse3" };
+        var special = new[] { SPECIAL };
+        var all = common.Concat(special).ToArray();
         PlayerSettings.colorSpace = ColorSpace.Gamma;
         foreach (var (target, api, name) in new[] {
+            (BuildTarget.StandaloneLinux64, GraphicsDeviceType.OpenGLCore, "glcore"),
             (BuildTarget.StandaloneOSX, GraphicsDeviceType.Metal, "metal"),
             // Players accept a bundle of any desktop system, so this one also serves Linux.
             (BuildTarget.StandaloneWindows64, GraphicsDeviceType.Vulkan, "vulkan"),
@@ -41,6 +45,7 @@ public static class Build
                 }
                 AssetDatabase.Refresh();
             }
+            var names = api == GraphicsDeviceType.OpenGLCore ? special : all;
             PlayerSettings.SetUseDefaultGraphicsAPIs(target, false);
             PlayerSettings.SetGraphicsAPIs(target, new[] { api });
             Directory.CreateDirectory("Out");
@@ -50,7 +55,7 @@ public static class Build
             if (!BuildPipeline.BuildAssetBundles("Out", new[] { bundle }, BuildAssetBundleOptions.ChunkBasedCompression |
                 BuildAssetBundleOptions.DisableWriteTypeTree | BuildAssetBundleOptions.StrictMode, target)) EditorApplication.Exit(1);
         }
-        foreach (string name in names)
+        foreach (string name in all)
             foreach (var message in ShaderUtil.GetShaderMessages(AssetDatabase.LoadAssetAtPath<Shader>($"Assets/{name}.shader")))
             {
                 Debug.Log($"SHADER {name}:{message.line} {message.platform} {message.severity}: {message.message}");
@@ -263,8 +268,8 @@ float4 frag(v2f_img i) : SV_Target0 {
 
 
 def portable(text):
-    """Add Vulkan to a shared source, which names only Direct3D 11 and Metal."""
-    text = text.replace("#pragma only_renderers d3d11 metal\n", "#pragma only_renderers d3d11 metal vulkan\n")
+    """Add Vulkan and OpenGL Core to a shared source, which names only Direct3D 11 and Metal."""
+    text = text.replace("#pragma only_renderers d3d11 metal\n", "#pragma only_renderers d3d11 metal vulkan glcore\n")
     # Unity gives only the first name of a declaration full precision on Vulkan.
     return re.sub(r"^( *)Texture2D ([^;]+);", lambda m: "\n".join(f"{m[1]}Texture2D {name};" for name in m[2].split(", ")), text, flags=re.M)
 
@@ -279,13 +284,17 @@ def variant(source, name, define, value):
 unity = Path(sys.argv[1])
 root = Path(__file__).parent
 deco = root.parents[1] / "Rendering/DecorationBatch"
+sys.path.insert(0, str(deco.parent / "FilterRenderOpt"))
+import PackSpecial
 with tempfile.TemporaryDirectory() as folder:
     project = Path(folder)
     for name in ("Assets/Editor", "Packages", "ProjectSettings"):
         (project / name).mkdir(parents=True)
     (project / "ProjectSettings/ProjectVersion.txt").write_text(f"m_EditorVersion: {VERSION}\n")
     (project / "Packages/manifest.json").write_text('{"dependencies":{"com.unity.modules.assetbundle":"1.0.0"}}')
-    (project / "Assets/Editor/Build.cs").write_text(BUILD)
+    (project / "Assets/Editor/Build.cs").write_text(BUILD.replace("SPECIAL", ", ".join(f'"{name}"' for name in PackSpecial.shaders)))
+    for name, source in PackSpecial.shaders.items():
+        (project / f"Assets/{name}.shader").write_text(portable(source))
     for source in (root / "FloorInstance.shader", root / "FloorChunk.shader", deco / "DecoLegacy.shader",
                    deco / "DecoModern.shader", deco / "DecoOpaque.shader", deco / "DecoQuad.hlsl"):
         (project / "Assets" / source.name).write_text(portable(source.read_text()))
@@ -299,10 +308,11 @@ with tempfile.TemporaryDirectory() as folder:
                            "-executeMethod", "Build.Run", "-logFile", log])
     if done.returncode:
         raise SystemExit(log.read_text(errors="replace")[-20000:])
-    bundles = {name: (project / "Out" / f"potato.{name}").read_bytes() for name in ("d3d11", "vulkan", "metal")}
+    bundles = {name: (project / "Out" / f"potato.{name}").read_bytes() for name in ("d3d11", "vulkan", "metal", "glcore")}
 assert all(VERSION.encode() in data[:64] for data in bundles.values())
 (root / "PortablePrograms.cs").write_text(
     f"// Generated from the .shader files by BuildPortable.py. Unity {VERSION}.\n"
     "namespace Potato;\n\ninternal static class PortablePrograms\n{\n"
     + "".join(f'    internal const string {field} = "{base64.b64encode(bundles[name]).decode()}";\n'
               for field, name in (("Direct3D11", "d3d11"), ("Vulkan", "vulkan"), ("Metal", "metal"))) + "}\n")
+PackSpecial.pack(bundles["glcore"])

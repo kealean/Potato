@@ -18,10 +18,6 @@ internal static class GpuPrograms
             _ => null
         }, draws, names);
 
-    // Programs that only Direct3D 11 has. In a bundle of their own, so that the older programs keep their bytes.
-    internal static Shader[] LoadDirect3D11(Func<Shader, bool> draws, params string[] names) =>
-        Open(SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11 ? Direct3D11Programs.Bundle : null, draws, names);
-
     private static Shader[] Open(string source, Func<Shader, bool> draws, string[] names)
     {
         var api = SystemInfo.graphicsDeviceType;
@@ -35,7 +31,7 @@ internal static class GpuPrograms
             finally { bundle.Unload(false); }
             if (!shaders.All(s => s && s.isSupported)) throw new InvalidOperationException($"not supported on {api}");
             // Unity reports a driver's compile or binding failure only when the shader draws.
-            if (api == GraphicsDeviceType.OpenGLCore || shaders.All(draws)) return shaders;
+            if (shaders.All(draws)) return shaders;
             Main.Warn($"{names[0]} failed its {api} self-test. Using the stock shaders.");
         }
         catch (Exception ex) { Main.Warn($"Using the stock shaders instead of {names[0]}: {ex.Message}"); }

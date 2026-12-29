@@ -12,10 +12,11 @@ internal static class MotionPassesTest
     private const float Scale = .375f, Jitter = .05f, Softness = .005f;
     // The first size fills its tiles, the second one does not and gets narrower ones.
     private static readonly (int width, int height)[] sizes = { (368, 207), (364, 205) };
-    // A view that hardly moves, and one that turns, grows and moves.
+    // Subpixel motion, a uniform pan and a view that turns, grows and moves.
     private static readonly Matrix4x4[] views =
     {
         Flat(1.00001f, -.00002f, .0004f, .00002f, 1.00001f, -.0005f),
+        Flat(1f, 0f, .03125f, 0f, 1f, -.015625f),
         Flat(.9848f, .0336f, .01f, -.0106f, .9848f, .004f)
     };
 

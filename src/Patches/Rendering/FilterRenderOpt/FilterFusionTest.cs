@@ -33,7 +33,7 @@ internal static class FilterFusionTest
         new[] { new Vector4(4, 0), new Vector4(.71f, 1.3f), new Vector4(2, 0, 1), new Vector4(.37f, .2f, 1) }
     };
 
-    // Two values for each kind of the runs on Direct3D 11.
+    // Two values for each kind of the specialized runs.
     private static readonly Dictionary<int, Vector4[]> values = new()
     {
         [1] = new[] { new Vector4(37.77f, .8f), new Vector4(3.2f, -.3f) }, [2] = new[] { new Vector4(37.77f, .37f), new Vector4(3.2f, -.61f) },

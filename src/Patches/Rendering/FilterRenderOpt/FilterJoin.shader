@@ -1,5 +1,5 @@
-// Direct3D 11. Runs of adjacent camera filters in one pass each, bit for bit. A single program that chooses its steps while it
-// runs takes longer than the separate passes, so every run has its own. BuildDirect3D11.py writes the passes. Their names are
+// Runs of adjacent camera filters in one pass each, bit for bit. A single program that chooses its steps while it
+// runs takes longer than the separate passes, so every run has its own. PackSpecial.py writes the passes. Their names are
 // the letters of the filters and the way to round.
 // First filters: H Sharpen, B VideoBloom, F Fisheye, A Chromatic_Aberration, X CompressionFX, O Blur_Focus.
 // Others: S Sepia, G GrayScale, C Contrast, N Film_Grain, P Posterize, K Color_Noise, W the round or straight TV_WideScreen.

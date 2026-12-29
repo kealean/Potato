@@ -3,7 +3,7 @@
 // The game allocates the buffer with a 4-byte stride, which Direct3D 11 must match.
 #include "UnityCG.cginc"
 #ifdef TEXTURES
-// A smaller program from BuildDirect3D11.py, for draws with at most TEXTURES images and without point sampling. CELLS adds the
+// A smaller program from PackSpecial.py, for draws with at most TEXTURES images and without point sampling. CELLS adds the
 // lookup of empty parts. Without precise the AMD driver multiplies in another order here, and single pixels change by 1.
 #ifndef POINTS
 #define POINTS 0

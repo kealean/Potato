@@ -11,7 +11,7 @@ namespace Potato;
 
 // Draws the main camera's filters with fewer passes. A filter that changes nothing rests: the picture stays in its image
 // until a filter needs it. Runs of adjacent pixel-local filters join in one pass. Only the first filter of a run may read
-// other pixels, because its source is a finished image. On Direct3D 11 every run has a program of its own. Each program is used only after its output matched the game's own
+// other pixels, because its source is a finished image. Each specialized run has a program of its own. Each program is used only after its output matched the game's own
 // shaders in every channel on this GPU. FilterPlan decides, this class owns the images.
 internal static class FilterFusion
 {
@@ -78,7 +78,7 @@ internal static class FilterFusion
     private static readonly List<MonoBehaviour> scan = new(64);
     private static readonly Shader[] originals = new Shader[shaderNames.Length];
     private static readonly Material[] programs = new Material[Programs];
-    // Direct3D 11 only. The passes of this material by the kinds of their runs.
+    // The passes of this material by the kinds of their runs.
     private static Material join;
     private static Dictionary<int, int> joins;
     // The pass of this material for the blur with a radius of 0. -1 when it is not exact.
@@ -138,11 +138,10 @@ internal static class FilterFusion
             if (shaderNames[i] != null) originals[i] = Named(i);
         // No name finds this one. Without the component, the program fails its test and stays unused.
         originals[Bloom] = scrCamera.instance && scrCamera.instance.TryGetComponent(out VideoBloom bloom) && bloom.videoBloomShader ? bloom.videoBloomShader : null;
-        if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11)
-        {
-            LoadJoins();
-            return;
-        }
+        try { LoadJoins(); }
+        catch (Exception ex) { Main.Warn($"Specialized filter passes unavailable: {ex.Message}"); }
+        if (Ready || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11) return;
+        joins = null;
         // FilterFusionTest checks these far more strictly than a small self-test would.
         var shaders = GpuPrograms.Load(FilterFuseProgram.Bundle, _ => true,
             "filterfuse0", "filterfuse1", "filterfuse2", "filterfuse3");
@@ -171,7 +170,7 @@ internal static class FilterFusion
     // The program that chooses its steps while it runs takes longer here than the separate passes.
     private static void LoadJoins()
     {
-        if (GpuPrograms.LoadDirect3D11(_ => true, "filterjoin") is not { } shaders) return;
+        if (GpuPrograms.Load(SpecialProgram.Bundle, _ => true, "filterjoin") is not { } shaders) return;
         join = new Material(shaders[0]) { hideFlags = HideFlags.HideAndDontSave };
         join.SetVector("_Exact", new Vector4(1, 8388608, 8388608, -1f / 8192));
         var runs = new Dictionary<int, int>();
@@ -189,7 +188,7 @@ internal static class FilterFusion
         joins = FilterFusionTest.Joins(join, runs, originals, movie, out bool exact);
         still = exact ? movie : -1;
         Ready = joins.Count != 0;
-        if (!Ready) Main.Warn("Filters stay separate: the self-test failed.");
+        if (joins.Count != runs.Count / 3 || !exact) Main.Warn($"Only exact filter passes enabled on {SystemInfo.graphicsDeviceType}.");
         Main.Log($"Filter fusion self-test: {joins.Count} of {runs.Count / 3} runs exact, still blur {(exact ? "exact" : "off")}, {clock.ElapsedMilliseconds} ms");
     }
 
@@ -482,7 +481,7 @@ internal static class FilterFusion
 
     private static bool Local(in Slot slot)
     {
-        // Only the self-test of Direct3D 11 looks at the filters of the advanced event.
+        // Only the specialized self-test looks at the filters of the advanced event.
         if (slot.Kind is < Sepia or > Wide || joins == null && slot.Shader > Movie ||
             !ReferenceEquals(ShaderOf(slot.Effect), originals[slot.Shader])) return false;
         if (slot.Kind == Wide)

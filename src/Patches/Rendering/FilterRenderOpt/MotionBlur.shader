@@ -1,4 +1,4 @@
-// Direct3D 11. The motion blur of the game after its velocity and tile passes, bit for bit, with fewer reads.
+// The motion blur of the game after its velocity and tile passes, bit for bit, with fewer reads.
 // The tile pass stays the game's: it reads exactly between texels, so the driver's rounding decides which ones it gets.
 // 1. In every chart so far nothing stands in the depth texture. Then all depth terms are 1 and need no reads.
 // 2. While nothing moves by half a pixel, every sample would read the velocity of the pixel itself.
@@ -18,6 +18,8 @@ Texture2D _CameraDepthTexture;
 Texture2D _NoiseTex;
 Texture2D _PotatoSeen;
 Texture2D _PotatoTiles;
+SamplerState sampler_PotatoSeen;
+SamplerState sampler_PotatoTiles;
 SamplerState sampler_MainTex;
 SamplerState sampler_VelTex;
 SamplerState sampler_NeighbourMaxTex;
@@ -38,14 +40,23 @@ Pixel Blit(appdata_img v, bool deep) {
     Pixel o;
     o.position = UnityObjectToClipPos(v.vertex);
     o.uv = v.texcoord;
-    bool seen = _PotatoSeen.Load(int3(0, 0, 0)).x == _Stamp || _MainTex_TexelSize.y < 0.0;
-    if (seen != deep) o.position = float4(2.0, 2.0, 2.0, 1.0);
+    bool seen = _PotatoSeen.SampleLevel(sampler_PotatoSeen, 0.5, 0).x == _Stamp || _MainTex_TexelSize.y < 0.0;
+    // Keep both selections explicit: GLCore can miscompile the negated boolean in the deep pass.
+    float4 clipped = float4(2.0, 2.0, 2.0, 1.0);
+    o.position = seen ? (deep ? o.position : clipped) : (deep ? clipped : o.position);
     return o;
 }
 Pixel shallow(appdata_img v) { return Blit(v, false); }
 Pixel deep(appdata_img v) { return Blit(v, true); }
 
 float Distance(float2 uv) { return 1.0 / (_ZBufferParams.x * _CameraDepthTexture.SampleLevel(sampler_CameraDepthTexture, uv, 0).x + _ZBufferParams.y); }
+
+// Preserve the game's accumulation order for uniform camera pans.
+#if defined(SHADER_API_GLCORE) || defined(SHADER_API_VULKAN)
+#define SHALLOW_LOOP [loop]
+#else
+#define SHALLOW_LOOP [unroll]
+#endif
 
 // The first sum must stay a product of its own. Otherwise the compiler joins it with the first sample, unlike in the game's loop.
 #define SAMPLES(ATTRIBUTE, VELOCITY, DEPTH) \
@@ -78,7 +89,6 @@ float Distance(float2 uv) { return 1.0 / (_ZBufferParams.x * _CameraDepthTexture
 #pragma vertex cover
 #pragma fragment frag
 #pragma target 5.0
-#pragma only_renderers d3d11
 RWTexture2D<float> _Seen : register(u1);
 [earlydepthstencil] float4 frag() : SV_Target0 {
     _Seen[uint2(0, 0)] = _Stamp;
@@ -92,14 +102,20 @@ RWTexture2D<float> _Seen : register(u1);
 #pragma vertex cover
 #pragma fragment frag
 #pragma target 4.0
-#pragma only_renderers d3d11
+float4 _PotatoTiles_TexelSize;
 float2 frag(float4 position : SV_Position) : SV_Target0 {
-    int2 size;
-    _PotatoTiles.GetDimensions(size.x, size.y);
+    // Point-clamp sampling at texel centres also works on GLCore, where Load returned zero velocities.
+    float2 texel = _PotatoTiles_TexelSize.xy;
     float2 best = 0.0;
+    // Equal velocities keep the last sample. GL texture rows run in the opposite direction.
+    #if UNITY_UV_STARTS_AT_TOP
+    const int dy = 1;
+    #else
+    const int dy = -1;
+    #endif
     [unroll] for (int x = 1; x >= -1; x--)
         [unroll] for (int y = 1; y >= -1; y--)
-            best = Longest(best, _PotatoTiles.Load(int3(clamp(int2(position.xy) + int2(x, y), 0, size - 1), 0)).xy);
+            best = Longest(best, _PotatoTiles.SampleLevel(sampler_PotatoTiles, (position.xy + float2(x, dy * y)) * texel, 0).xy);
     return best;
 }
             ENDHLSL
@@ -110,10 +126,9 @@ float2 frag(float4 position : SV_Position) : SV_Target0 {
 #pragma vertex shallow
 #pragma fragment frag
 #pragma target 4.0
-#pragma only_renderers d3d11
 float4 frag(Pixel i) : SV_Target0 {
     float2 x = i.uv, at = x;
-    SAMPLES([unroll], _VelTex.SampleLevel(sampler_VelTex, y, 0).xy, behind = 1.0;)
+    SAMPLES(SHALLOW_LOOP, _VelTex.SampleLevel(sampler_VelTex, y, 0).xy, behind = 1.0;)
 }
             ENDHLSL
         }
@@ -123,10 +138,9 @@ float4 frag(Pixel i) : SV_Target0 {
 #pragma vertex shallow
 #pragma fragment frag
 #pragma target 4.0
-#pragma only_renderers d3d11
 float4 frag(Pixel i) : SV_Target0 {
     float2 x = i.uv, at = x;
-    SAMPLES([unroll], vx, behind = 1.0;)
+    SAMPLES(SHALLOW_LOOP, vx, behind = 1.0;)
 }
             ENDHLSL
         }
@@ -136,13 +150,23 @@ float4 frag(Pixel i) : SV_Target0 {
 #pragma vertex deep
 #pragma fragment frag
 #pragma target 4.0
-#pragma only_renderers d3d11
 float4 frag(Pixel i) : SV_Target0 {
     float2 x = i.uv, at = x;
+    // Match the stock shader: GL has no top-origin velocity path. Even a dormant flip changes rounding.
+#if UNITY_UV_STARTS_AT_TOP
     bool flip = _MainTex_TexelSize.y < 0.0;
+#else
+    const bool flip = false;
+#endif
     if (flip) at.y = 1.0 - at.y;
     float zx = Distance(x);
-    SAMPLES([loop], _VelTex.SampleLevel(sampler_VelTex, flip ? float2(y.x, 1.0 - y.y) : y, 0).xy,
+// Match the stock accumulation order on each backend.
+#if defined(SHADER_API_D3D11)
+    #define GATHER [loop]
+#else
+    #define GATHER [unroll]
+#endif
+    SAMPLES(GATHER, _VelTex.SampleLevel(sampler_VelTex, flip ? float2(y.x, 1.0 - y.y) : y, 0).xy,
         float zy = Distance(y);
         front = saturate(1.0 - (zy - zx) / _SoftZDistance);
         behind = saturate(1.0 - (zx - zy) / _SoftZDistance);)
