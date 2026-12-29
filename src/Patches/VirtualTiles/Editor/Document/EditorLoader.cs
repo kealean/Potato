@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using ADOFAI;
+using ADOFAI.Editor.Models;
 using HarmonyLib;
 using UnityEngine;
 using E = ADOFAI.LevelEventType;
@@ -395,10 +396,34 @@ internal sealed partial class EditorDocument
         internal long Key;
         internal byte[] Raw;
         internal LevelEvent Event;
-        internal int Values, Switches;
+        internal Dictionary<string, object> Data;
+        internal Dictionary<string, bool> Disabled;
+        internal int Values, Switches, Flags;
     }
 
-    // The rows behind Facade.levelEvents, so that an edit copies only the events it changes.
+    private static int Flags(LevelEvent e) => (int)e.eventType << 3 | (e.active ? 1 : 0) | (e.visible ? 2 : 0) | (e.locked ? 4 : 0);
+
+    // Counting writes misses a change inside a value. Only these kinds of fields hold such values.
+    private static bool Loose(LevelEvent e, Span<byte> looseTypes)
+    {
+        int t = (int)e.eventType;
+        byte state = (uint)t < (uint)looseTypes.Length ? looseTypes[t] : (byte)0;
+        if (state == 0)
+        {
+            state = 1;
+            foreach (var property in e.info.propertiesInfo.Values)
+                if (property.type is PropertyType.MinMaxGradient or PropertyType.List or PropertyType.Array or
+                    PropertyType.FilterProperties or PropertyType.NotAssigned) state = 2;
+            if ((uint)t < (uint)looseTypes.Length) looseTypes[t] = state;
+        }
+        if (state == 1) return false;
+        foreach (var pair in e.GetData())
+            if (Shared(pair.Value) && pair.Value is not (Tuple<float, float> or Tuple<Vector2, Vector2> or
+                SerializedMinMaxGradient { gradient1: null, gradient2: null })) return true;
+        return false;
+    }
+
+    // The rows behind the events and decorations of Facade, so that an edit copies only what it changes.
     private Shown[] shown, shownDecorations;
 
     // The published events of rows that an edit left alone. A table counts its writes, so an event that someone else
@@ -423,13 +448,16 @@ internal sealed partial class EditorDocument
             }
             ref var old = ref previous[j++];
             var e = old.Event;
-            var source = row.Outline;
-            if (source == null) continue;
-            // The document's own row keeps the floor of its text, which saving relies on.
-            if (ReferenceEquals(e, source) && e.floor != row.Floor) continue;
-            if (old.Raw == row.Raw && e.eventType == source.eventType && e.active == source.active && e.visible == source.visible &&
-                e.locked == source.locked && EventData.Version(EventData.Data(e)) == old.Values &&
-                EventData.Version(e.disabled) == old.Switches) known[i] = e;
+            if (e == null) continue;
+            if (ReferenceEquals(e, row.Built))
+            {
+                // The document's own row keeps the floor of its text, which saving relies on. Whatever changed it changed both.
+                if (e.floor == row.Floor) known[i] = e;
+                continue;
+            }
+            if (old.Raw == row.Raw && Flags(e) == old.Flags && !e.isFake && e.realEvents is not { Count: > 0 } &&
+                EventData.Data(e) == old.Data && e.disabled == old.Disabled &&
+                EventData.Version(old.Data) == old.Values && EventData.Version(old.Disabled) == old.Switches) known[i] = e;
         }
         return known;
     }
@@ -438,9 +466,14 @@ internal sealed partial class EditorDocument
     {
         if (!EventData.Works) return;
         target = new Shown[events.Length];
+        Span<byte> looseTypes = stackalloc byte[256];
         for (int i = 0; i < events.Length; i++)
-            target[i] = new Shown { Key = rows[i].Key, Raw = rows[i].Raw, Event = events[i],
-                Values = EventData.Version(EventData.Data(events[i])), Switches = EventData.Version(events[i].disabled) };
+        {
+            var e = events[i];
+            var data = EventData.Data(e);
+            target[i] = new Shown { Key = rows[i].Key, Raw = rows[i].Raw, Event = Loose(e, looseTypes) ? null : e, Data = data,
+                Disabled = e.disabled, Values = EventData.Version(data), Switches = EventData.Version(e.disabled), Flags = Flags(e) };
+        }
     }
 
     private LevelEvent[] Copies(List<Item> rows, LevelEvent[] known = null)
