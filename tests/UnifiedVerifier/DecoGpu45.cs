@@ -590,6 +590,35 @@ internal sealed partial class VirtualFixture
         }
     }
 
+    // Every filter of the game writes its uniforms by number, with the values and the order of the game.
+    private static void NumberedPatched()
+    {
+        var rewrite = AccessTools.Method(typeof(FilterRenderOptModule), "Rewrite");
+        var ids = (Dictionary<string, int>)AccessTools.Field(typeof(FilterRenderOptModule), "ids").GetValue(null);
+        int filters = 0;
+        foreach (var type in typeof(CameraFilterPack_Glow_Glow).Assembly.GetTypes().Concat(typeof(scrCamera).Assembly.GetTypes()))
+        {
+            if (!typeof(MonoBehaviour).IsAssignableFrom(type) || FilterGpuPassModule.Render(type) is not { } method) continue;
+            static bool Writes(CodeInstruction c) => c.operand is MethodInfo m && m.Name.StartsWith("Set") &&
+                (m.DeclaringType == typeof(Material) || m.DeclaringType == typeof(FilterRenderOptModule));
+            var stock = PatchProcessor.GetOriginalInstructions(method);
+            var code = ((IEnumerable<CodeInstruction>)rewrite.Invoke(null,
+                new object[] { PatchProcessor.GetOriginalInstructions(method), method, PatchProcessor.CreateILGenerator(method) })).ToList();
+            var before = stock.Where(Writes).Select(c => ((MethodInfo)c.operand).Name).ToArray();
+            if (before.Length == 0) continue;
+            filters++;
+            Check(before.SequenceEqual(code.Where(Writes).Select(c => ((MethodInfo)c.operand).Name)), type.Name + " writes");
+            // A name that is put together keeps its text.
+            Check(code.Any(c => c.operand is MethodInfo { Name: "Concat" }) ||
+                !code.Any(c => Writes(c) && ((MethodInfo)c.operand).GetParameters()[0].ParameterType == typeof(string)), type.Name + " names");
+            // The game's own constants count on both sides.
+            int[] Numbers(List<CodeInstruction> list) => list.Select(c => c.operand is int id && c.opcode == System.Reflection.Emit.OpCodes.Ldc_I4 ? id :
+                c.operand is string name && ids.TryGetValue(name, out int own) ? own : 0).Where(ids.ContainsValue).ToArray();
+            Check(Numbers(stock).SequenceEqual(Numbers(code)), type.Name + " numbers");
+        }
+        Check(filters > 200, "filters numbered");
+    }
+
     // The focus shaders add samples in steps of 0.2 until they reach their size, which the game rounds to such a step.
     // One compiled form of the shader adds the steps up, another multiplies: both must take the samples of the first one.
     internal static void FocusPatched()
@@ -606,6 +635,7 @@ internal sealed partial class VirtualFixture
     // that a later frame would miss. FilterFusion advances TimeX itself.
     internal static void RestingPatched()
     {
+        NumberedPatched();
         var ask = AccessTools.DeclaredMethod(typeof(FilterFusion), nameof(FilterFusion.Render));
         bool Asks(IEnumerable<CodeInstruction> code) => code.Any(c => c.Calls(ask));
         foreach (var type in FilterIdle.Rules.Keys)
