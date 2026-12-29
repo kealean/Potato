@@ -79,6 +79,8 @@ internal sealed partial class EditorDocument : IEditorDocument
         internal E Type => Later?.Type ?? value?.eventType ?? E.Twirl;
         // Good for the type, floor and switches of a row, without building its table.
         internal LevelEvent Outline => value ?? Later?.Outline ?? Value;
+        // What exists of a row without building its table.
+        internal LevelEvent Built => value ?? Later?.Outline;
         internal bool Active => Outline == null || Outline.active && Outline.info.isActive;
 
         internal Item(int floor, long key, LevelEvent value = null, byte[] raw = null, Later later = null) =>
