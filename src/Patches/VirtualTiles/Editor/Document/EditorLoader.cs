@@ -34,6 +34,7 @@ internal sealed class EditorLoader : IEditorLoader
         {
             int floors = draft.LogicalFloorCount;
             if (draft.Status != LoadResult.Successful) { fail(draft.Status, draft.Reason, floors); yield break; }
+            GcPace.Loaded();
             TexturePrefetch.Start(path, draft);
             var doc = new EditorDocument();
             bool complete = false;

@@ -401,6 +401,7 @@ internal static partial class DecoBatch
                 }
                 catch (Exception ex)
                 {
+                    for (int i = 0; i < ring.Length; i++) { ring[i]?.Dispose(); ring[i] = null; }
                     if (records.IsCreated) records.Dispose();
                     if (tail.IsCreated) tail.Dispose();
                     recordPtr = null;

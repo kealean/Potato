@@ -77,6 +77,7 @@ internal static partial class DecoBatch
             Object.Destroy(cells);
         }
         cells = null;
+        ReleaseCellScratch();
     }
 
     private static void ApplyCellInfo(DecoStore store)
