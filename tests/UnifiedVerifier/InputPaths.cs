@@ -189,6 +189,15 @@ static partial class Program
                 fft.Run(data, true);
                 for (int i = 0; i < data.Length; i++)
                     Require(Math.Abs(data[i] / n - orig[i]) < 1e-4f, $"HitsoundFft roundtrip N={n} at {i}");
+                for (int at = 0; at < n; at += n < 2048 ? 1 : 97)
+                {
+                    Array.Clear(data, 0, data.Length);
+                    data[at * 2] = .3f + at;
+                    fft.Run(data, false);
+                    for (int i = 0; i < orig.Length; i++) orig[i] = float.NaN;
+                    fft.Impulse(orig, at, .3f + at);
+                    Require(data.AsSpan().SequenceEqual(orig), $"HitsoundFft impulse N={n} at {at}");
+                }
             }
             var pcm1 = new HitsoundPcm(new[] { 0.5f, -0.25f, 0.25f, 0.125f }, 2, 44100, 44100);
             var pcm2 = new HitsoundPcm(new[] { -0.125f, 0.5f, 0.75f, -0.5f }, 2, 44100, 44100);
