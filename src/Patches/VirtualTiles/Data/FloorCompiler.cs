@@ -15,6 +15,7 @@ internal static class FloorCompiler
             RenderGuard.Exclusive(AccessTools.DeclaredMethod(typeof(LevelEvent), "Decode")) &&
             RenderGuard.Exclusive(AccessTools.DeclaredMethod(typeof(LevelEvent), "FixDefaultValues")) &&
             RenderGuard.Exclusive(AccessTools.DeclaredMethod(typeof(LevelEvent), "Copy"));
+        private EventRowReader reader;
         private LevelEvent position;
         private ReadOnlyMemory<byte> previous;
         internal readonly Queue<LevelEvent> Timing = new();
@@ -113,7 +114,8 @@ internal static class FloorCompiler
                 copy.floor = row.Floor;
                 return copy;
             }
-            var value = Read(draft, row);
+            var value = draft.Version == 7 ? null : (reader ??= new()).Read(raw, start, row.Length, row.TypeId);
+            value ??= Read(draft, row);
             if (value.info?.GetType() != typeof(LevelEventInfo) || value.info.name != "PositionTrack" ||
                 !value.info.taroDLCCheck) return value;
             foreach (var item in value.GetData().Values)

@@ -115,7 +115,7 @@ internal sealed partial class EditorDocument
         var watch = Stopwatch.StartNew();
         var reader = new EventRowReader();
         var decoded = new[] { new Decoded(draft.Actions), new Decoded(draft.Decorations) };
-        if (Parallel(draft.Actions.Count + draft.Decorations.Count) && RowsAreStock())
+        if (Parallel(draft.Actions.Count + draft.Decorations.Count, 256) && RowsAreStock())
         {
             var work = Task.Run(() => DecodeRows(draft, decoded, token));
             while (!work.IsCompleted) yield return null;
@@ -263,7 +263,7 @@ internal sealed partial class EditorDocument
             (rows, sources, values, copies, tags) = (Rows, Sources, Values, Copies, Tags);
     }
 
-    private static bool Parallel(int count) => count >= 4096 && Environment.ProcessorCount > 2;
+    private static bool Parallel(int count, int least = 4096) => count >= least && Environment.ProcessorCount > 2;
 
     // The player's allocator has one lock. More than two threads only wait for each other.
     private static readonly ParallelOptions pair = new() { MaxDegreeOfParallelism = 2 };
@@ -280,7 +280,8 @@ internal sealed partial class EditorDocument
     // The actions and decorations of a chart that opens for the game itself. Null leaves all rows to the caller.
     internal static (LevelEvent[] Actions, LevelEvent[] Decorations)? DecodeRows(ChartDraft draft)
     {
-        if (!Parallel(draft.Actions.Count + draft.Decorations.Count) || !RowsAreStock()) return null;
+        // The row reader is worth it for small charts too: the route of the game takes many times as long.
+        if (!Parallel(draft.Actions.Count + draft.Decorations.Count, 256) || !RowsAreStock()) return null;
         var decoded = new[] { new Decoded(draft.Actions), new Decoded(draft.Decorations) };
         var work = Task.Run(() => DecodeRows(draft, decoded, default, false));
         // The image workers run out of memory to fill while this thread waits.
@@ -305,14 +306,15 @@ internal sealed partial class EditorDocument
                     // Pauses pair with the migrated timing. Repeated positions copy the previous one.
                     bool main = (E)row.TypeId is E.Pause or E.FreeRoam or E.PositionTrack;
                     if (main && !edit) continue;
-                    var source = draft.Source(row);
-                    if (edit) sources[i] = source;
+                    // Only the document keeps the text of a row.
+                    int offset = 0;
+                    var source = edit ? sources[i] = draft.Source(row) : draft.Record(row, out offset);
                     if (main) continue;
                     // MigrateRow rewrites the rows of version 7 and leaves the moves of every other version alone.
                     if (edit && row.TypeId == (int)E.MoveDecorations && draft.Version != 7 &&
                         (values[i] = readers.Value.Outline(source, row.TypeId, out tags[i])) != null) continue;
                     // Version 7 has another name for the switch of a row, which only the decoder below translates.
-                    if (draft.Version != 7 && (values[i] = readers.Value.Read(source, row.TypeId)) != null)
+                    if (draft.Version != 7 && (values[i] = readers.Value.Read(source, offset, row.Length, row.TypeId)) != null)
                     {
                         if (!edit) continue;
                         // The game gets the decoded decoration itself, and the document decodes its own when it needs one.
@@ -358,7 +360,7 @@ internal sealed partial class EditorDocument
     }
 
     private static bool Shared(object value) =>
-        value is not (null or string or int or float or bool or Enum or Vector2 or Tuple<int, TileRelativeTo>);
+        value is not (null or string or int or float or bool or Enum or Vector2 or Tuple<int, TileRelativeTo> or Tuple<float, float>);
 
     // Fields missing from the row hold the default object of their type.
     private static LevelEvent Private(LevelEvent e)
