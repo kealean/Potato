@@ -103,7 +103,7 @@ public static class Main
         }
         try { RenderRestoreHook?.Invoke(); }
         catch (Exception ex) { Error($"Render restore failed: {ex}"); }
-        finally { GcPace.Shutdown(); Context.Registry.UnpatchAll(); }
+        finally { GcPace.End(); Context.Registry.UnpatchAll(); }
     }
 
     private static void ModToggled(ModEntry entry, bool result) => checkOwners = true;
