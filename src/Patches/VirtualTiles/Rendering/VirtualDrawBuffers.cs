@@ -185,10 +185,11 @@ internal sealed partial class VirtualDrawBuffers : IDisposable
     private long[] incoming = new long[VirtualRenderLimits.Draws];
     private int sortedCount;
     private int[] starts = new int[VirtualRenderLimits.Draws + 1];
-    private readonly Vector3[] vertices = new Vector3[ChunkVertices];
-    private readonly Color[] colors = new Color[ChunkVertices];
-    private readonly Vector2[] uv0 = new Vector2[ChunkVertices], uv1 = new Vector2[ChunkVertices];
-    private readonly int[] indices = new int[ChunkIndices];
+    // Every draw fills and uploads these before it ends, so the editor and play share them.
+    private static Vector3[] vertices = new Vector3[ChunkVertices];
+    private static Color[] colors = new Color[ChunkVertices];
+    private static Vector2[] uv0 = new Vector2[ChunkVertices], uv1 = new Vector2[ChunkVertices];
+    private static int[] indices = new int[ChunkIndices];
     private readonly MaterialPropertyBlock block = new();
     private readonly Dictionary<int, Chunk> selectable = new(VirtualRenderLimits.Bodies);
     private Chunk[] dynamicTiles = new Chunk[VirtualRenderLimits.Draws];
@@ -226,16 +227,15 @@ internal sealed partial class VirtualDrawBuffers : IDisposable
     {
         int draws = Math.Min(floors, VirtualRenderLimits.Samples) * layers;
         Reserve(draws + 3);
-        bool paged = pack && CanPack();
-        // shortcut: bound native holders for extreme overview cameras; page mode needs few dynamic chunks.
-        int holders = Math.Min(draws, paged ? 32 : BoundsHierarchy.LeafSize * 2);
+        // shortcut: bound native holders for extreme overview cameras; grow on demand beyond two leaves.
+        int holders = Math.Min(draws, BoundsHierarchy.LeafSize * 2);
         while (free < holders)
         {
             var chunk = new Chunk { Previous = new Geometry[32] };
             spare[free++] = chunk;
             chunk.PrepareBack();
         }
-        if (paged) WarmPages();
+        if (pack && CanPack()) WarmPages();
     }
 
     private long SortKey(int order) => (long)(FullDetail ? unchecked((short)order) : order) << 32;
