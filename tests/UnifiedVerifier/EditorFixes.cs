@@ -24,6 +24,7 @@ internal sealed partial class VirtualFixture
         LoaderAndSaveOptimizations(dir);
         KeptEvents(dir);
         KeptDecorations(dir);
+        FoundRows(dir);
     }
 
     // The game's decorations also stay, unless somebody else changed one in any way.
@@ -109,6 +110,45 @@ internal sealed partial class VirtualFixture
         for (int i = 0; i < 3; i++) Commit(d, d.History(true));
         Check(d.Facade.decorations.Take(4).Select(e => e.floor).SequenceEqual(new[] { 1, 1, 4, 4 }), "decorations after redo");
         Console.WriteLine("Decorations kept by edits PASS");
+    }
+
+    // A search starts at the last hit, so the order of the searches must not matter.
+    static void FoundRows(string dir)
+    {
+        string path = Path.Combine(dir, "found.adofai");
+        File.WriteAllText(path, ChartText("\"version\":19,\"bpm\":120", Enumerable.Range(1, 9000).SelectMany(i => i % 3 == 0
+            ? new[] { $"{{\"floor\":{i},\"eventType\":\"Twirl\"}}" } : new[] { $"{{\"floor\":{i},\"eventType\":\"Flash\"}}", $"{{\"floor\":{i},\"eventType\":\"MoveCamera\"}}" }),
+            Enumerable.Range(0, 300).Select(i => Row("d" + i, i)), 9000));
+        using var d = Open(path);
+        Project(d);
+        var rows = new List<(EditorRow Row, bool Decoration)>();
+        for (int i = 1; i <= 9000; i += 97)
+            for (int j = 0, n = d.CountRows(i, E.None, false); j < n; j++)
+            {
+                var row = d.RowAt(i, E.None, false, j);
+                Check(row.Order == j && row.Key == d.RowAt(i, row.Type, false, 0).Key && row.Type == d.EditCopy(row.Key).eventType, "row " + i);
+                rows.Add((row, false));
+            }
+        for (int i = 0; i < 300; i += 7) rows.Add((d.RowAt(1, E.None, true, i), true));
+        var random = new Random(5);
+        for (int i = 0; i < 2000; i++)
+        {
+            var (row, decoration) = rows[random.Next(rows.Count)];
+            var found = d.EditCopy(row.Key);
+            Check(found.floor == row.Floor && found.eventType == row.Type && (!decoration || found.GetInt("depth") == row.Order), "found row");
+        }
+        // Forwards, backwards and mixed with an insert.
+        var edit = d.Begin(d.Revision, LogicalSelection.Range(1, 1), true);
+        var kept = Enumerable.Range(0, 300).ToList();
+        foreach (int i in new[] { 5, 6, 7, 250, 249, 100, 0, 299 })
+        {
+            edit.Remove(d.RowAt(1, E.None, true, i).Key);
+            kept.Remove(i);
+            if (i == 7) edit.Remove(d.RowAt(1, E.Flash, false, 0).Key);
+        }
+        Commit(d, edit);
+        Check(d.Facade.decorations.Select(e => e.GetInt("depth")).SequenceEqual(kept) && d.CountRows(1, E.None, false) == 1, "removed rows");
+        Console.WriteLine("Found editor rows PASS");
     }
 
     // An edit keeps the game's events of all other rows, but not one that somebody else changed.
