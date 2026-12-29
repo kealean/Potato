@@ -34,6 +34,7 @@ internal sealed partial class VirtualFixture
             MaskBoxes();
             BlockParts();
             FastPaths45();
+            ConstantLanes();
         }
         finally
         {

@@ -225,7 +225,7 @@ internal sealed class VirtualFilterScheduler
 
     private void Set(Lane lane, Vector4 from, Vector4 to, double start, float duration, Ease ease)
     {
-        if (duration <= 0 || from.Equals(to)) { lane.Write(to); return; }
+        if (duration <= 0) { lane.Write(to); return; }
         lane.Tween = new VirtualTween { From = from, To = to, Start = start, Duration = duration, Ease = ease };
         lane.Slot = count;
         active[count++] = lane;
