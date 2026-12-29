@@ -162,6 +162,7 @@ internal sealed partial class EditorDocument
         Array.Clear(activeTypes, 0, activeTypes.Length);
         // Another mod's decoder may write to what it is given.
         bool lend = play && RenderGuard.Exclusive(HarmonyLib.AccessTools.DeclaredMethod(typeof(ffxMoveDecorationsPlus), "Decode"));
+        var copier = play ? EventData.Copier() : null;
         for (int i = s.Locate(start); i < s.Pages.Count; i++)
         {
             var p = s.Pages[i];
@@ -190,15 +191,22 @@ internal sealed partial class EditorDocument
                 }
                 int floor = first + row.Floor;
                 bool borrowed = play && row.Type is not (E.Twirl or E.PositionTrack);
-                Store.EditorAction(floor, borrowed ? PlayCopy(row, floor, lend) :
+                Store.EditorAction(floor, borrowed ? PlayCopy(row, floor, lend, copier) :
                     outline?.floor == floor ? outline : row.Value);
             }
         }
     }
 
-    // The decoration scheduler and preflight only read a move, and no native effect ever receives one.
-    private static LevelEvent PlayCopy(Item row, int floor, bool lend) =>
-        lend && row.Type == E.MoveDecorations && row.Value.floor == floor ? row.Value : row.Copy(floor);
+    // The decoration scheduler and preflight only read a move, and no native effect ever receives one. The same holds for
+    // the track evaluator and its events.
+    private static LevelEvent PlayCopy(in Item row, int floor, bool lend, Func<LevelEvent, LevelEvent> copier)
+    {
+        var value = row.Value;
+        if (value.floor == floor && (row.Type is E.MoveTrack or E.RecolorTrack || lend && row.Type == E.MoveDecorations)) return value;
+        var copy = Twin(value, copier);
+        copy.floor = floor;
+        return copy;
+    }
 
     private void Prepare(State s, int start, bool play, Dirty mask)
     {
