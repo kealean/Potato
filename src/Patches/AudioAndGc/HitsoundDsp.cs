@@ -17,7 +17,14 @@ internal sealed class HitsoundPcm
     internal HitsoundPcm(float[] raw, int channels, int frequency, int rate, bool live = false)
     {
         Channels = Math.Min(channels, 2);
-        foreach (float sample in raw) Peak = Math.Max(Peak, Math.Abs(sample));
+        // Math.Abs is a call into Mono for every sample.
+        float peak = 0;
+        foreach (float sample in raw)
+        {
+            float level = sample < 0 ? -sample : sample;
+            if (level > peak || level != level) peak = level;
+        }
+        Peak = peak;
         int frames = raw.Length / channels;
         Frames = Math.Max(1, checked((int)Math.Round((double)frames * rate / frequency)));
         if (frequency == rate && channels == Channels) { Samples = raw; return; }
