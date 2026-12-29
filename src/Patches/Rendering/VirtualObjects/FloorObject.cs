@@ -28,6 +28,7 @@ internal sealed class FloorObjectKit
     private readonly bool inset, hex;
     private readonly FloorTemplateCache templates = new();
     private readonly Dictionary<(float, float, float, bool, bool), Mesh> meshes = new();
+    private readonly Dictionary<int, Material> materials = new();
 
     private FloorObjectKit(FloorMeshRenderer body)
     {
@@ -85,10 +86,19 @@ internal sealed class FloorObjectKit
         VirtualFloorRenderer.Dimensions(ADOBase.controller.baseFloorDimensions, new FloorSample { LengthMult = 1, WidthMult = 1 },
             look.Style, out width, out length);
 
+    internal Material MaterialFor(int queue)
+    {
+        if (queue == Material.renderQueue) return Material;
+        if (materials.TryGetValue(queue, out var cached)) return cached;
+        return materials[queue] = new Material(Material) { hideFlags = HideFlags.HideAndDontSave, renderQueue = queue };
+    }
+
     internal void Dispose()
     {
         foreach (var mesh in meshes.Values) Object.Destroy(mesh);
         meshes.Clear();
+        foreach (var material in materials.Values) Object.Destroy(material);
+        materials.Clear();
     }
 }
 
@@ -109,7 +119,7 @@ internal sealed class FloorObject
     private readonly Transform transform;
     private readonly MeshFilter filter;
     private Mesh turning;
-    private readonly Material material;
+    private readonly MaterialPropertyBlock block = new();
     private float sink;
     internal readonly MeshRenderer Renderer;
     internal readonly Vector4 Texture = new(UnityEngine.Random.value, UnityEngine.Random.value, UnityEngine.Random.value, UnityEngine.Random.value);
@@ -137,9 +147,8 @@ internal sealed class FloorObject
         Renderer.enabled = false;
         Renderer.shadowCastingMode = ShadowCastingMode.Off;
         Renderer.receiveShadows = false;
-        material = new Material(kit.Material) { hideFlags = HideFlags.HideAndDontSave };
-        material.SetVector(Offset, Texture);
-        Renderer.sharedMaterial = material;
+        block.SetVector(Offset, Texture);
+        Renderer.sharedMaterial = kit.Material;
     }
 
     internal float Sink
@@ -166,7 +175,7 @@ internal sealed class FloorObject
         return inside;
     }
 
-    internal void SetQueue(int queue) => material.renderQueue = queue;
+    internal void SetQueue(int queue) => Renderer.sharedMaterial = kit.MaterialFor(queue);
 
     private static readonly EventField ObjectType = new("objectType"), TrackType = new("trackType"), TrackAngle = new("trackAngle"),
         ColorType = new("trackColorType"), Period = new("trackColorAnimDuration"), StyleField = new("trackStyle"), IconField = new("trackIcon"),
@@ -333,7 +342,7 @@ internal sealed class FloorObject
         var gc = kit.Assets;
         bool standard = Look.Style == TrackStyle.Standard, gems = Look.Style == TrackStyle.Gems;
         var tile = gems ? gc.tex_gem : standard ? gc.tex_floorTileDefault : gc.tex_floorTileNone;
-        material.SetTexture(Main, Look.Style switch
+        block.SetTexture(Main, Look.Style switch
         {
             TrackStyle.Basic => gc.tex_floorEdgeBasic,
             TrackStyle.Minimal => gc.tex_floorEdgeMinimal,
@@ -341,22 +350,22 @@ internal sealed class FloorObject
             TrackStyle.NeonLight => gc.tex_floorEdgeNeonLight,
             _ => gc.tex_floorEdgeDefault
         });
-        material.SetTexture(Tile, tile);
-        material.SetFloat(TileScale, 10);
-        material.SetFloat(Ratio, (float)tile.width / tile.height);
-        material.SetTexture(Perlin, standard ? gc.tex_perlinDefault : gc.tex_perlinNone);
-        material.SetFloat(ShadowTune, standard || gems ? 1.23f : 1);
-        material.SetColor(ShadowColor, standard || gems ? new Color(0, 0, 0, .45f) :
+        block.SetTexture(Tile, tile);
+        block.SetFloat(TileScale, 10);
+        block.SetFloat(Ratio, (float)tile.width / tile.height);
+        block.SetTexture(Perlin, standard ? gc.tex_perlinDefault : gc.tex_perlinNone);
+        block.SetFloat(ShadowTune, standard || gems ? 1.23f : 1);
+        block.SetColor(ShadowColor, standard || gems ? new Color(0, 0, 0, .45f) :
             Look.Style is TrackStyle.Neon or TrackStyle.NeonLight ? new Color(1, 1, 1, .35f) : Color.clear);
-        material.SetInt(IsSprite, gems ? 1 : 0);
+        block.SetInt(IsSprite, gems ? 1 : 0);
         var (icon, outline) = Icon();
         if (!Look.Outline) outline = null;
-        material.SetTexture(IconTex, icon ? icon.texture : gc.tex_clear);
-        material.SetTexture(OutlineTex, outline ? outline.texture : gc.tex_clear);
+        block.SetTexture(IconTex, icon ? icon.texture : gc.tex_clear);
+        block.SetTexture(OutlineTex, outline ? outline.texture : gc.tex_clear);
         var sized = outline ? outline : icon;
-        if (sized) material.SetFloat(IconScale, sized.texture.width / sized.pixelsPerUnit);
-        material.SetInt(IconFlipped, Look.Flipped ? 1 : 0);
-        material.SetFloat(IconAngle, -Look.IconAngle * (MathF.PI / 180f));
+        if (sized) block.SetFloat(IconScale, sized.texture.width / sized.pixelsPerUnit);
+        block.SetInt(IconFlipped, Look.Flipped ? 1 : 0);
+        block.SetFloat(IconAngle, -Look.IconAngle * (MathF.PI / 180f));
         var mesh = Turn is { active: true } ? kit.Fill(ref turning, Look) : kit.Shape(Look);
         if (filter.sharedMesh == mesh && mesh != turning) return;
         filter.sharedMesh = mesh;
@@ -376,15 +385,22 @@ internal sealed class FloorObject
     internal void Place(in DecoState s, in DecoBatch.Pose pose, int version)
     {
         Animate();
+        bool dirty = !painted;
         if (!painted) Paint();
-        if (!tinted || !drawnColor.Equals(Color)) material.SetColor(scrFloor.ShaderProperty_Color, drawnColor = Color);
+        if (!tinted || !drawnColor.Equals(Color))
+        {
+            block.SetColor(scrFloor.ShaderProperty_Color, drawnColor = Color);
+            dirty = true;
+        }
         tinted = true;
         if (drawnOpacity != s.Opacity)
         {
             drawnOpacity = s.Opacity;
-            material.SetFloat(scrFloor.ShaderProperty_Alpha, s.Opacity);
-            material.SetColor(IconColor, new Color(1, 1, 1, s.Opacity));
+            block.SetFloat(scrFloor.ShaderProperty_Alpha, s.Opacity);
+            block.SetColor(IconColor, new Color(1, 1, 1, s.Opacity));
+            dirty = true;
         }
+        if (dirty) Renderer.SetPropertyBlock(block);
         if (layer != s.Layer) owner.layer = layer = s.Layer;
         if (sorting != s.SortingLayer) Renderer.sortingLayerID = sorting = s.SortingLayer;
         if (order != s.Order) Renderer.sortingOrder = order = s.Order;
@@ -440,7 +456,6 @@ internal sealed class FloorObject
     {
         Stop();
         if (owner) Object.DestroyImmediate(owner);
-        if (material) Object.Destroy(material);
         if (turning) Object.Destroy(turning);
     }
 }
