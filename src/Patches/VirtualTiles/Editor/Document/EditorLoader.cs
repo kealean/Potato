@@ -397,31 +397,32 @@ internal sealed partial class EditorDocument
     }
 
     // The rows behind Facade.levelEvents, so that an edit copies only the events it changes.
-    private Shown[] shown;
+    private Shown[] shown, shownDecorations;
 
     // The published events of rows that an edit left alone. A table counts its writes, so an event that someone else
     // changed is copied again.
-    private LevelEvent[] Known(List<Item> rows)
+    private static LevelEvent[] Known(List<Item> rows, Shown[] previous)
     {
-        if (shown == null) return null;
+        if (previous == null) return null;
         var known = new LevelEvent[rows.Count];
         Dictionary<long, int> places = null;
         for (int i = 0, j = 0; i < known.Length; i++)
         {
             var row = rows[i];
-            if (j == shown.Length || shown[j].Key != row.Key)
+            if (j == previous.Length || previous[j].Key != row.Key)
             {
                 if (places == null)
                 {
-                    places = new(shown.Length);
-                    for (int k = 0; k < shown.Length; k++) places[shown[k].Key] = k;
+                    places = new(previous.Length);
+                    for (int k = 0; k < previous.Length; k++) places[previous[k].Key] = k;
                 }
                 if (!places.TryGetValue(row.Key, out int at)) continue;
                 j = at;
             }
-            ref var old = ref shown[j++];
+            ref var old = ref previous[j++];
             var e = old.Event;
             var source = row.Outline;
+            if (source == null) continue;
             // The document's own row keeps the floor of its text, which saving relies on.
             if (ReferenceEquals(e, source) && e.floor != row.Floor) continue;
             if (old.Raw == row.Raw && e.eventType == source.eventType && e.active == source.active && e.visible == source.visible &&
@@ -431,12 +432,12 @@ internal sealed partial class EditorDocument
         return known;
     }
 
-    private void Show(List<Item> rows, LevelEvent[] events)
+    private static void Show(List<Item> rows, LevelEvent[] events, ref Shown[] target)
     {
         if (!EventData.Works) return;
-        shown = new Shown[events.Length];
+        target = new Shown[events.Length];
         for (int i = 0; i < events.Length; i++)
-            shown[i] = new Shown { Key = rows[i].Key, Raw = rows[i].Raw, Event = events[i],
+            target[i] = new Shown { Key = rows[i].Key, Raw = rows[i].Raw, Event = events[i],
                 Values = EventData.Version(EventData.Data(events[i])), Switches = EventData.Version(events[i].disabled) };
     }
 
@@ -517,8 +518,8 @@ internal sealed partial class EditorDocument
                 }
             }
             events.Capacity = rows.Count;
-            var copies = Copies(rows, Known(rows));
-            Show(rows, copies);
+            var copies = Copies(rows, Known(rows, shown));
+            Show(rows, copies, ref shown);
             events.AddRange(copies);
             Facade.levelEvents = events;
         }
@@ -529,7 +530,9 @@ internal sealed partial class EditorDocument
             List<LevelEvent> entries = vector;
             var decRows = InGame(state);
             entries.Capacity = decRows.Count;
-            entries.AddRange(Copies(decRows));
+            var decCopies = Copies(decRows, Known(decRows, shownDecorations));
+            Show(decRows, decCopies, ref shownDecorations);
+            entries.AddRange(decCopies);
             Facade.decorations = vector;
         }
     }

@@ -321,25 +321,47 @@ internal sealed partial class VirtualFloorStore
         return result == 0 ? PrepOrder(a, b) : result;
     }
 
+    private int[] sortOrder, sortMerged, sortStarts;
+    private double[] sortKeys, sortTimes;
+
     // The order of TimeOrder. The callers fill timed in the order of prep, so a stable sort by time leaves ties in place.
     // Array.Sort isn't stable and costs two calls for every comparison.
     private void SortTimed()
     {
-        int n = timed.Count, runs = 0;
-        var order = timed.ToArray();
-        var keys = new double[n];
-        // Where each ascending run starts. Floor order is mostly time order, so there are few.
-        var starts = new int[n + 1];
+        int n = timed.Count;
+        if (n <= 1) return;
+        double prev = commands[timed[0]].StartTime - commands[timed[0]].StartEffectOffset;
+        int firstDrop = 1;
+        for (; firstDrop < n; firstDrop++)
+        {
+            var item = commands[timed[firstDrop]];
+            double key = item.StartTime - item.StartEffectOffset;
+            if (prev > key) break;
+            prev = key;
+        }
+        if (firstDrop == n) return;
+        if (sortOrder == null || sortOrder.Length < n)
+        {
+            sortOrder = new int[n];
+            sortMerged = new int[n];
+            sortStarts = new int[n + 1];
+            sortKeys = new double[n];
+            sortTimes = new double[n];
+        }
+        var order = sortOrder;
+        var merged = sortMerged;
+        var starts = sortStarts;
+        var keys = sortKeys;
+        var times = sortTimes;
+        int runs = 0;
         for (int i = 0; i < n; i++)
         {
-            var item = commands[order[i]];
+            int id = order[i] = timed[i];
+            var item = commands[id];
             keys[i] = item.StartTime - item.StartEffectOffset;
             if (i == 0 || keys[i - 1] > keys[i]) starts[runs++] = i;
         }
-        if (runs <= 1) return;
         starts[runs] = n;
-        var merged = new int[n];
-        var times = new double[n];
         while (runs > 1)
         {
             int kept = 0;
@@ -361,8 +383,7 @@ internal sealed partial class VirtualFloorStore
             (keys, times) = (times, keys);
             (order, merged) = (merged, order);
         }
-        timed.Clear();
-        timed.AddRange(order);
+        for (int i = 0; i < n; i++) timed[i] = order[i];
     }
 
     internal void Dispatch(int id, VirtualPhase phase, IVirtualSink sink)
