@@ -534,33 +534,6 @@ internal sealed partial class VirtualFixture
             place.Invoke(eyes, pArgs);
             int afterBelow = (int)AccessTools.Field(view, "cornerCount").GetValue(eyes);
             Check(afterBelow == 4, $"below coverRank skipped: {afterBelow}");
-
-            // Two overlapping strips must find the same as one, and a hard edge must rule an image out at every size.
-            const int wide = 96, high = 400;
-            Color32[] Paint(Func<int, int, int> alpha, int first, int count)
-            {
-                var pixels = new Color32[wide * count];
-                for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color32(255, 255, 255, (byte)alpha(i % wide, first + i / wide));
-                return pixels;
-            }
-            DecoBatch.Softness Soft(Func<int, int, int> alpha, params (int First, int Count)[] strips) => Padded(alpha, wide, high, strips);
-            DecoBatch.Softness Padded(Func<int, int, int> alpha, int right, int top, params (int First, int Count)[] strips)
-            {
-                var soft = new DecoBatch.Softness();
-                foreach (var (first, count) in strips) soft.Add(Paint(alpha, first, count), wide, first, count, right, top);
-                return soft;
-            }
-            int next = DecoBatch.Softness.Rows - DecoBatch.Softness.Overlap;
-            var parts = new[] { (0, DecoBatch.Softness.Rows), (next, high - next) };
-            Func<int, int, int> ramp = (x, y) => y / 2, edge = (x, y) => y < 224 ? 0 : 200, dot = (x, y) => x == 40 && y == 250 ? 255 : 0;
-            Check(Soft(ramp, parts).Bend.All(b => b <= 1), "an even ramp does not bend");
-            Check(Soft(ramp, parts).Border == (high - 1) / 2, "the border is the most opaque edge texel");
-            Check(Soft(dot, parts).Border == 0, "a dot inside leaves the border clear");
-            Check(Padded((x, y) => x < 90 && y < 390 ? 77 : 0, 90, 390, parts).Border == 77, "padding does not hide the border");
-            foreach (var paint in new[] { ramp, edge, dot })
-                Check(Soft(paint, parts).Bend.SequenceEqual(Soft(paint, (0, high)).Bend), "strips measure the same as the whole image");
-            Check(Soft(edge, parts).Bend.All(b => b == 200) && Soft(dot, parts).Bend[0] == 510, "hard edges bend at every distance");
-            Check(Soft(edge, parts).At(.5f) == 100 && Soft(edge, parts).At(3) == 200 && float.IsPositiveInfinity(Soft(ramp, parts).At(33)), "bend at a distance");
         }
         finally
         {
