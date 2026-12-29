@@ -226,16 +226,15 @@ internal sealed partial class VirtualDrawBuffers : IDisposable
     {
         int draws = Math.Min(floors, VirtualRenderLimits.Samples) * layers;
         Reserve(draws + 3);
-        bool paged = pack && CanPack();
-        // shortcut: bound native holders for extreme overview cameras; page mode needs few dynamic chunks.
-        int holders = Math.Min(draws, paged ? 32 : BoundsHierarchy.LeafSize * 2);
+        // shortcut: bound native holders for extreme overview cameras; grow on demand beyond two leaves.
+        int holders = Math.Min(draws, BoundsHierarchy.LeafSize * 2);
         while (free < holders)
         {
             var chunk = new Chunk { Previous = new Geometry[32] };
             spare[free++] = chunk;
             chunk.PrepareBack();
         }
-        if (paged) WarmPages();
+        if (pack && CanPack()) WarmPages();
     }
 
     private long SortKey(int order) => (long)(FullDetail ? unchecked((short)order) : order) << 32;
