@@ -6,6 +6,6 @@ public interface IPotatoModule
 {
     string Id { get; }
     bool IsEnabled(PotatoSettings settings);
-    void Apply(Harmony harmony, PotatoContext ctx);
+    void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx);
     void OnResetCaches();
 }

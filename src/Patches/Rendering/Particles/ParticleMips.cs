@@ -33,7 +33,7 @@ internal static unsafe class ParticleMips
     private static Mips current;
     private static bool pumping, tested, works;
 
-    internal static void Install(Harmony harmony)
+    internal static void Install(HarmonyLib.Harmony harmony)
     {
         harmony.Patch(AccessTools.DeclaredMethod(typeof(scrParticleDecoration), nameof(scrParticleDecoration.SetSprite)),
             postfix: new HarmonyMethod(typeof(ParticleMips), nameof(Assigned)));

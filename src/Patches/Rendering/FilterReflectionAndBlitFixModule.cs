@@ -111,7 +111,7 @@ public sealed class FilterReflectionAndBlitFixModule : IPotatoModule
     private static readonly Func<CameraFilterPack_Blur_Tilt_Shift, Material> tiltMaterial =
         AccessTools.MethodDelegate<Func<CameraFilterPack_Blur_Tilt_Shift, Material>>(AccessTools.PropertyGetter(typeof(CameraFilterPack_Blur_Tilt_Shift), "material"));
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         HarmonyMethod Patch(string name) => new(typeof(FilterReflectionAndBlitFixModule), name);
         var advanced = typeof(ffxSetFilterAdvancedPlus);

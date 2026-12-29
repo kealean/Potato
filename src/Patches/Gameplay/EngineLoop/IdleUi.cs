@@ -5,7 +5,9 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+#if UMM
 using UnityModManagerNet;
+#endif
 using static Potato.GameplayIL;
 
 namespace Potato;
@@ -25,17 +27,20 @@ internal static class IdleUi
     private static float nextHover;
     private static Vector3 pointer;
 
+#if UMM
     private static UnityModManager.UI manager;
-    private static scnEditor editor;
-    private static AsyncInputManager input;
-    private static bool managerLayout, editorLayout, inputLayout;
+    private static bool managerLayout;
     private static readonly System.Reflection.FieldInfo Popups = AccessTools.Field(typeof(UnityModManager.UI), "mPopupList");
     private static readonly System.Reflection.FieldInfo Windows =
         AccessTools.Field(AccessTools.TypeByName("UnityModManagerNet.UnityModManager+UI+Window_GUI") ??
             AccessTools.TypeByName("UnityModManagerNet.UnityModManager+Window_GUI"), "mList");
     private static IList popups, windows;
+#endif
+    private static scnEditor editor;
+    private static AsyncInputManager input;
+    private static bool editorLayout, inputLayout;
 
-    internal static void Install(Harmony harmony)
+    internal static void Install(HarmonyLib.Harmony harmony)
     {
         static HarmonyMethod Hook(string name) => new(typeof(IdleUi), name);
         harmony.Patch(Method<EventSystem>("Update"), prefix: Hook(nameof(Pointer)));
@@ -56,10 +61,12 @@ internal static class IdleUi
         // The only OnGUI body of these two is a debug label at a fixed position.
         input = RenderGuard.Exclusive(Method<AsyncInputManager>("OnGUI")) ? UnityEngine.Object.FindAnyObjectByType<AsyncInputManager>(FindObjectsInactive.Include) : null;
         editor = ADOBase.isLevelEditor && RenderGuard.Exclusive(Method<scnEditor>("OnGUI")) ? ADOBase.editor : null;
+#if UMM
         manager = UnityModManager.UI.Instance;
         popups = manager && Popups != null ? Popups.GetValue(Popups.IsStatic ? null : manager) as IList : null;
         windows = Windows is { IsStatic: true } ? Windows.GetValue(null) as IList : null;
         if (popups == null || windows == null || !RenderGuard.Exclusive(Method<UnityModManager.UI>("OnGUI"))) manager = null;
+#endif
     }
 
     private static void Collect<T>(string method, MonoBehaviour[] scripts) where T : Component
@@ -83,6 +90,7 @@ internal static class IdleUi
     {
         if (!editorLayout && editor && editor.useGUILayout) { editorLayout = true; editor.useGUILayout = false; }
         if (!inputLayout && input && input.useGUILayout) { inputLayout = true; input.useGUILayout = false; }
+#if UMM
         if (!manager) return;
         bool needed = manager.Opened || popups.Count != 0 || windows.Count != 0;
         // A mod can be switched on or add its window in the middle of an attempt.
@@ -91,14 +99,20 @@ internal static class IdleUi
                 if (mod.OnFixedGUI != null) { needed = true; break; }
         if (needed && managerLayout) { managerLayout = false; manager.useGUILayout = true; }
         else if (!needed && !managerLayout && manager.useGUILayout) { managerLayout = true; manager.useGUILayout = false; }
+#endif
     }
 
     internal static void Release()
     {
         if (editorLayout && editor) editor.useGUILayout = true;
+#if UMM
         if (managerLayout && manager) manager.useGUILayout = true;
+#endif
         if (inputLayout && input) input.useGUILayout = true;
-        editorLayout = managerLayout = inputLayout = false;
+        editorLayout = inputLayout = false;
+#if UMM
+        managerLayout = false;
+#endif
         skippedFrame = -1;
         busy = true;
     }

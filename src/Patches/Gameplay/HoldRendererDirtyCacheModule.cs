@@ -88,7 +88,7 @@ public sealed class HoldRendererDirtyCacheModule : IPotatoModule
 
     private static void CheckMesh() => meshSafe = RenderGuard.Exclusive(Method<scrHoldRenderer>("UpdateMesh"));
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         static HarmonyMethod Patch(string name) => new(typeof(HoldRendererDirtyCacheModule), name);
         harmony.Patch(Method<scrHoldRenderer>("Update"), transpiler: Patch(nameof(Frame)));

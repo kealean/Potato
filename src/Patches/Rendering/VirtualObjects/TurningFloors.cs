@@ -13,7 +13,7 @@ internal static class TurningFloors
     private static readonly Predicate<FloorMesh> fill = Fill;
     private static FloorTemplateCache shapes;
 
-    internal static void Install(Harmony h)
+    internal static void Install(HarmonyLib.Harmony h)
     {
         h.Patch(AccessTools.DeclaredMethod(typeof(FloorMesh), "UpdateAllRequired"), prefix: new HarmonyMethod(typeof(TurningFloors), nameof(Take)));
         h.Patch(AccessTools.DeclaredMethod(typeof(scrDecorationManager), "ClearDecorations"), prefix: new HarmonyMethod(typeof(TurningFloors), nameof(Clear)));

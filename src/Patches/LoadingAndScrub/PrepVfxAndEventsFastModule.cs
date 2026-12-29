@@ -100,7 +100,7 @@ public sealed class PrepVfxAndEventsFastModule : IPotatoModule
 
     public void OnResetCaches() => EndFloorScope();
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         var game = typeof(scnGame);
         HarmonyMethod Hook(string name) => new(typeof(PrepVfxAndEventsFastModule), name);
@@ -383,7 +383,7 @@ public sealed class PrepVfxAndEventsFastModule : IPotatoModule
         bool reset = original.Name == "ResetScene";
         if (!LoadingIL.Verified(original, code, destroy ? 0xB7D0981Cu : reset ? 0xFDC00B00u : 0xFD061892u)) return code;
         int at = destroy ? 83 : reset ? 227 : 18;
-        int end = code.FindIndex(at, c => c.opcode == OpCodes.Blt_S);
+        int end = code.FindIndex(at, c => c.opcode == OpCodes.Blt_S || c.opcode == OpCodes.Blt);
         if (end != at + (destroy ? 17 : 18)) return code;
         code.RemoveRange(at, end - at + 1);
         code.InsertRange(at, new[] { new CodeInstruction(destroy ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0),

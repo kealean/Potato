@@ -73,7 +73,7 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         }
     }
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         for (int i = 0; i < sounds.Length; i++) sounds[i] = "snd" + (HitSound)i;
         HarmonyMethod Patch(string name) => new(typeof(AudioAndHitsoundOptModule), name);

@@ -13,7 +13,7 @@ public sealed class VolumeTrackZeroAllocModule : IPotatoModule
     public bool IsEnabled(PotatoSettings settings) => settings.VolumeTrackZeroAlloc;
     public void OnResetCaches() { }
 
-    public void Apply(Harmony harmony, PotatoContext ctx) =>
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx) =>
         harmony.Patch(Method<scrFloor>("Update"), transpiler: new HarmonyMethod(typeof(VolumeTrackZeroAllocModule), nameof(Volume)));
 
     private static IEnumerable<CodeInstruction> Volume(IEnumerable<CodeInstruction> instructions, ILGenerator generator)

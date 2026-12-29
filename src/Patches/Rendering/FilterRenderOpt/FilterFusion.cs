@@ -98,7 +98,7 @@ internal static class FilterFusion
     private static bool tested;
     internal static bool Ready { get; private set; }
 
-    internal static void Apply(Harmony harmony, IEnumerable<Type> effects)
+    internal static void Apply(HarmonyLib.Harmony harmony, IEnumerable<Type> effects)
     {
         hooked.Clear();
         types.Clear();
@@ -138,9 +138,8 @@ internal static class FilterFusion
             if (shaderNames[i] != null) originals[i] = Named(i);
         // No name finds this one. Without the component, the program fails its test and stays unused.
         originals[Bloom] = scrCamera.instance && scrCamera.instance.TryGetComponent(out VideoBloom bloom) && bloom.videoBloomShader ? bloom.videoBloomShader : null;
-        // Only the OpenGL bundle has these.
-        if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLCore &&
-            GpuPrograms.Load(FilterFuseProgram.Bundle, _ => true, "movieblur0", "movieblur1") is { } blur) MovieBlur.Load(blur[0], blur[1], originals[Movie]);
+        if (GpuPrograms.Load(FilterFuseProgram.Bundle, _ => true, "movieblur0", "movieblur1") is { } blur)
+            MovieBlur.Load(blur[0], blur[1], originals[Movie]);
         try { LoadJoins(); }
         catch (Exception ex) { Main.Warn($"Specialized filter passes unavailable: {ex.Message}"); }
         if (Ready || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11) return;
@@ -235,7 +234,7 @@ internal static class FilterFusion
 
     private static bool HasPotatoSkippingPrefix(MethodBase method)
     {
-        if (Harmony.GetPatchInfo(method) is not { } info) return false;
+        if (HarmonyLib.Harmony.GetPatchInfo(method) is not { } info) return false;
         foreach (var p in info.Prefixes)
             if (p.owner == PatchRegistry.HarmonyId && p.PatchMethod.ReturnType == typeof(bool)) return true;
         return false;

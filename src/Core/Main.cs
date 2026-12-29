@@ -1,8 +1,10 @@
 using System;
 using HarmonyLib;
 using UnityEngine;
+#if UMM
 using UnityModManagerNet;
 using ModEntry = UnityModManagerNet.UnityModManager.ModEntry;
+#endif
 
 namespace Potato;
 
@@ -11,7 +13,10 @@ public static class Main
     public static PotatoContext Context { get; private set; }
     public static PotatoSettings Settings => Context.Settings;
     public static event Action RenderRestoreHook;
+#if UMM
     private static ModEntry mod;
+#endif
+    private static bool focusSubscribed;
     private static bool active;
     private static bool pendingChanges;
     private static bool showExperimental;
@@ -27,6 +32,7 @@ public static class Main
         ? scnEditor.instance.playMode
         : controller().currentState == States.PlayerControl && ADOBase.conductor && ADOBase.conductor.hasSongStarted);
 
+#if UMM
     public static bool Load(ModEntry entry)
     {
         mod = entry;
@@ -34,11 +40,7 @@ public static class Main
         {
             NativeCodec.Folder = entry.Path;
             Context = new PotatoContext(entry, UnityModManager.ModSettings.Load<PotatoSettings>(entry));
-            PotatoHitsoundPremixer.PremixerEnabled = Settings.UseHitsoundPremixer;
-            PotatoHitsoundPremixer.PlayEveryEnabled = Settings.PlayEveryHitsound;
-            Settings.FilterResolutionScale = FilterGpuPassModule.NormalizeScale(Settings.FilterResolutionScale);
-            ShaderPropertyIds.Initialize();
-            Context.Registry.RegisterAllModules();
+            PrepareContext();
             entry.OnToggle = OnToggle;
             entry.OnGUI = OnGUI;
             entry.OnSaveGUI = e => Settings.Save(e);
@@ -51,14 +53,58 @@ public static class Main
             return false;
         }
     }
+#endif
 
-    private static bool OnToggle(ModEntry entry, bool enabled)
+#if ML
+    internal static void InitializeML(string modDir, string dataDir)
+    {
+        try
+        {
+            NativeCodec.Folder = modDir;
+            PotatoSettings.Directory = dataDir;
+            Context = new PotatoContext(new object(), PotatoSettings.Load());
+            PrepareContext();
+            OnToggleML(true);
+        }
+        catch (Exception ex) { Error($"Load failed: {ex}"); }
+    }
+
+    internal static void OnUpdateML()
+    {
+        if (pendingChanges && !Playing && !(VirtualTileRuntime.Active || VirtualEditor.Busy)) OnToggleML(true);
+        Update();
+    }
+
+    internal static void ShutdownML()
+    {
+        try { if (active) SetEnabled(false, true); }
+        catch (Exception ex) { Error($"Unload failed: {ex}"); }
+    }
+#endif
+
+    private static void PrepareContext()
+    {
+        PotatoHitsoundPremixer.PremixerEnabled = Settings.UseHitsoundPremixer;
+        PotatoHitsoundPremixer.PlayEveryEnabled = Settings.PlayEveryHitsound;
+        Settings.FilterResolutionScale = FilterGpuPassModule.NormalizeScale(Settings.FilterResolutionScale);
+        ShaderPropertyIds.Initialize();
+        Context.Registry.RegisterAllModules();
+    }
+
+#if UMM
+    private static bool OnToggle(ModEntry entry, bool enabled) => SetEnabled(enabled, entry != null);
+#endif
+#if ML
+    private static bool OnToggleML(bool enabled) => SetEnabled(enabled, true);
+#endif
+
+    private static bool SetEnabled(bool enabled, bool fromManager)
     {
         PotatoHitsoundPremixer.PremixerEnabled = Settings.UseHitsoundPremixer;
         PotatoHitsoundPremixer.PlayEveryEnabled = Settings.PlayEveryHitsound;
         if (enabled == active && !pendingChanges) return true;
         if (VirtualTileRuntime.Active || VirtualEditor.Busy) return false;
-        if (enabled && entry != null && Playing) { pendingChanges = true; return true; }
+        if (enabled && fromManager && Playing) { pendingChanges = true; return true; }
         pendingChanges = false;
         try
         {
@@ -67,10 +113,13 @@ public static class Main
             if (enabled)
             {
                 Context.Registry.ApplyEnabled(Context);
-                if (entry != null)
+                if (fromManager)
                 {
+#if UMM
                     UnityModManager.toggleModsListen += ModToggled;
+#endif
                     Application.focusChanged += FocusChanged;
+                    focusSubscribed = true;
                 }
                 checkOwners = true;
                 ResetSampling();
@@ -96,22 +145,34 @@ public static class Main
     private static void Unpatch()
     {
         TelemetryOverlay.Clear();
-        if (mod != null)
+#if UMM
+        if (mod != null) UnityModManager.toggleModsListen -= ModToggled;
+#endif
+        if (focusSubscribed)
         {
-            UnityModManager.toggleModsListen -= ModToggled;
             Application.focusChanged -= FocusChanged;
+            focusSubscribed = false;
         }
         try { RenderRestoreHook?.Invoke(); }
         catch (Exception ex) { Error($"Render restore failed: {ex}"); }
         finally { GcPace.End(); Context.Registry.UnpatchAll(); }
     }
 
+#if UMM
     private static void ModToggled(ModEntry entry, bool result) => checkOwners = true;
+#endif
     private static void FocusChanged(bool focused) => PotatoStats.BreakInterval();
 
+#if UMM
     private static void OnUpdate(ModEntry entry, float dt)
     {
         if (pendingChanges && !Playing && !(VirtualTileRuntime.Active || VirtualEditor.Busy)) OnToggle(entry, true);
+        Update();
+    }
+#endif
+
+    private static void Update()
+    {
         if (!active) return;
         if (checkOwners)
         {
@@ -164,11 +225,15 @@ public static class Main
         return true;
     }
 
-    private static void OnGUI(ModEntry entry)
+#if UMM
+    private static void OnGUI(ModEntry entry) => DrawGUI(Info.Version);
+#endif
+
+    private static void DrawGUI(string version)
     {
         var registry = Context.Registry;
         GUILayout.BeginHorizontal();
-        GUILayout.Label($"Potato v{entry.Info.Version}   |   {(active ? "Active" : "Inactive")}: " +
+        GUILayout.Label($"Potato v{version}   |   {(active ? "Active" : "Inactive")}: " +
                         $"{registry.Applied.Count} modules / {registry.PatchCount} patches");
         if (registry.Failures.Count > 0) GUILayout.Label($"Warning: {registry.Failures.Count} failed");
         if (GUILayout.Button("Reset Defaults", GUILayout.ExpandWidth(false)))
@@ -221,8 +286,8 @@ public static class Main
         GUI.enabled = enabled && s.FilterPropertyIds;
         s.RestIdleFilters = GUILayout.Toggle(s.RestIdleFilters, "    Skip filters that change nothing — Less work for the graphics card while a chart keeps a filter on at zero.");
         s.PrewarmFilters = GUILayout.Toggle(s.PrewarmFilters, "    Prepare filters before the level starts — No stall when a filter first appears. The first start of a level may take longer.");
-        s.FastMotionBlur = GUILayout.Toggle(s.FastMotionBlur, "    Faster motion blur — Same picture, about half the work for a slow graphics card. Direct3D 11 only.");
-        s.FastMovieBlur = GUILayout.Toggle(s.FastMovieBlur, "    Faster Movie blur — No visible difference, less than half the reads. OpenGL only.");
+        s.FastMotionBlur = GUILayout.Toggle(s.FastMotionBlur, "    Faster motion blur — Enabled after a pixel-exact GPU check.");
+        s.FastMovieBlur = GUILayout.Toggle(s.FastMovieBlur, "    Faster Movie blur — Fewer texture reads. Colours may differ slightly.");
         GUI.enabled = enabled;
 
         if (Toggle("Stutter & GC Control", out on, stackalloc[] { s.GcAndResourceSweepOpt, s.EnableGcLoadingSlice }))
@@ -300,7 +365,13 @@ public static class Main
                  $"{PotatoStats.Collections(0)}/{PotatoStats.Collections(1)}/{PotatoStats.Collections(2)}";
     }
 
+#if UMM
     public static void Log(string message) => mod?.Logger?.Log(message);
     public static void Warn(string message) => mod?.Logger?.Warning(message);
     public static void Error(string message) => mod?.Logger?.Error(message);
+#else
+    public static void Log(string message) => MelonLoader.MelonLogger.Msg(message);
+    public static void Warn(string message) => MelonLoader.MelonLogger.Warning(message);
+    public static void Error(string message) => MelonLoader.MelonLogger.Error(message);
+#endif
 }

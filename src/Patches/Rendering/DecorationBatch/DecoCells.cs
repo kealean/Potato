@@ -10,10 +10,8 @@ namespace Potato;
 // only where something can show. The result is what the stock shader writes for a transparent texel, so no pixel changes.
 internal static partial class DecoBatch
 {
-    // One block of 64x64 cells per image. Only the OpenGL program knows blocks below the first line.
-    private const int CellColumns = 256;
-    private static int CellLimit => CellColumns * CellLines;
-    private static int CellLines => SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLCore ? 4 : 1;
+    // One block of 64x64 cells per image. Both shader sources use eight bits for the column.
+    private const int CellColumns = 256, CellLines = 4, CellLimit = CellColumns * CellLines;
     private static bool emptyCells;
     private static int cellColumns;
     private static RenderTexture cells;

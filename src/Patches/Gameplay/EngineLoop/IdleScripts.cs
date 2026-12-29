@@ -35,7 +35,7 @@ internal static class IdleScripts
         typeof(ScrollBarSetSize)
     };
 
-    internal static void Install(Harmony harmony)
+    internal static void Install(HarmonyLib.Harmony harmony)
     {
         harmony.Patch(AccessTools.PropertySetter(typeof(PlanetSprite), nameof(PlanetSprite.visible)),
             postfix: new HarmonyMethod(typeof(IdleScripts), nameof(Shown)));

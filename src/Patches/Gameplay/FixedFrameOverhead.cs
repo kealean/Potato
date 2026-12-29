@@ -31,7 +31,7 @@ internal static class FixedFrameOverhead
     private static object sampled;
     private static double block;
 
-    internal static void Apply(Harmony harmony)
+    internal static void Apply(HarmonyLib.Harmony harmony)
     {
         level.Target = null;
         finished = null;

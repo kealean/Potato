@@ -15,7 +15,7 @@ public sealed class MultiPlanetSeekIndexModule : IPotatoModule
     private static readonly MethodInfo DestroyPlanet =
         AccessTools.Method(typeof(PlanetRenderer), nameof(PlanetRenderer.Destroy));
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         var target = AccessTools.DeclaredMethod(typeof(scrPlanet), nameof(scrPlanet.ScrubToFloorNumber),
             new[] { typeof(int), typeof(float?), typeof(bool), typeof(bool) });
@@ -44,7 +44,7 @@ public sealed class MultiPlanetSeekIndexModule : IPotatoModule
         var floors = scrLevelMaker.instance.listFloors;
         if (last >= floors.Count || planets == null || lines == null) return false;
         if (planets.Count + lines.Count == 0) return true;
-        if (Harmony.GetPatchInfo(DestroyPlanet)?.Owners.Count > 0)
+        if (HarmonyLib.Harmony.GetPatchInfo(DestroyPlanet)?.Owners.Count > 0)
             return false;
 
         for (int i = 0; i <= last; i++)

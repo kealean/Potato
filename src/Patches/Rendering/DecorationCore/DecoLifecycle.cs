@@ -27,7 +27,7 @@ internal sealed partial class DecoStore
         if (__state) typed--;
     }
 
-    internal static void Install(Harmony h, System.Reflection.MethodInfo lookup)
+    internal static void Install(HarmonyLib.Harmony h, System.Reflection.MethodInfo lookup)
     {
         HarmonyMethod Hook(string name) => new(typeof(DecoStore), name);
         var type = typeof(scrDecorationManager);

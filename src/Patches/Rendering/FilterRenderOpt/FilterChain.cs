@@ -65,7 +65,7 @@ internal static class FilterChain
         [typeof(CameraFilterPackLegacy_Color_Chromatic_Aberration)] = nameof(Aberration)
     };
 
-    internal static void Apply(Harmony harmony)
+    internal static void Apply(HarmonyLib.Harmony harmony)
     {
         // FilterRenderOptModule already rewrites the other two and adds their guard itself.
         foreach (var type in new[] { typeof(CameraMotionBlur), typeof(VideoBloom) })

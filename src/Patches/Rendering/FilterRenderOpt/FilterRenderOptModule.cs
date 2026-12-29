@@ -48,7 +48,7 @@ internal sealed class FilterRenderOptModule : IPotatoModule
     internal static int generation;
     internal static bool Installed { get; private set; }
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         var render = new HarmonyMethod(typeof(FilterRenderOptModule), nameof(Rewrite));
         foreach (var effect in effects) harmony.Patch(FilterGpuPassModule.Render(effect), transpiler: render);

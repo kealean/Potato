@@ -15,7 +15,7 @@ public sealed class RenderTelemetryModule : IPotatoModule
     private static int used;
     private static string label;
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         harmony.Patch(AccessTools.DeclaredMethod(typeof(scnGame), "OnDestroy", Type.EmptyTypes),
             prefix: new HarmonyMethod(typeof(RenderTelemetryModule), nameof(Stop)));

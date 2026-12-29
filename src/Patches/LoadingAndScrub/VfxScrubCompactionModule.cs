@@ -54,7 +54,7 @@ public sealed class VfxScrubCompactionModule : IPotatoModule
 
     public void OnResetCaches() => validated = null;
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         HarmonyMethod Hook(string name) => new(typeof(VfxScrubCompactionModule), name);
         var time = new[] { typeof(float) };

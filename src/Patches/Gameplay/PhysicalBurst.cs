@@ -194,7 +194,7 @@ internal static class PhysicalBurst
         level = LevelLifecycle.LevelGeneration;
     }
 
-    internal static void Apply(Harmony harmony)
+    internal static void Apply(HarmonyLib.Harmony harmony)
     {
         static HarmonyMethod Patch(string name) => new(typeof(PhysicalBurst), name);
         Drop();

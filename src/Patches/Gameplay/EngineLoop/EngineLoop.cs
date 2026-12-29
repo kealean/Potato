@@ -35,7 +35,7 @@ internal static class EngineLoop
 
     internal static bool Active { get; private set; }
 
-    internal static void Install(Harmony harmony)
+    internal static void Install(HarmonyLib.Harmony harmony)
     {
         failed = false;
         step = 0;

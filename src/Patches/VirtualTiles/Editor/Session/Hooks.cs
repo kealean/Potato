@@ -13,7 +13,7 @@ internal sealed partial class EditorSession
 {
     private static HarmonyMethod First(string method) => new(typeof(EditorSession), method) { priority = Priority.First };
 
-    internal static void Install(Harmony h)
+    internal static void Install(HarmonyLib.Harmony h)
     {
         var editor = typeof(scnEditor);
         var flag = typeof(bool);

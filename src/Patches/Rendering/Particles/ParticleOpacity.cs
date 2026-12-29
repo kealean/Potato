@@ -23,7 +23,7 @@ internal static class ParticleOpacity
     internal const float Margin = .002f;
     private static readonly Dictionary<ParticleSystem, Stock> changed = new();
 
-    internal static void Install(Harmony harmony)
+    internal static void Install(HarmonyLib.Harmony harmony)
     {
         ParticleMips.Install(harmony);
         harmony.Patch(AccessTools.DeclaredMethod(typeof(scrParticleDecoration), nameof(scrParticleDecoration.ResetParticle)),

@@ -80,9 +80,8 @@ internal static partial class DecoBatch
         private int spanVertices;
         private bool lostSpans;
 
-        // Only the camera of the chart shows enough of them. The other programs do not know the flag.
-        private bool SpansWork => SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLCore &&
-            ADOBase.controller && ReferenceEquals(Camera, ADOBase.controller.camy.camobj);
+        // Only the camera of the chart shows enough of them.
+        private bool SpansWork => ADOBase.controller && ReferenceEquals(Camera, ADOBase.controller.camy.camobj);
 
         private void SyncSpans()
         {

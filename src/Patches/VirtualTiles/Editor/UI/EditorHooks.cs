@@ -21,7 +21,7 @@ internal static partial class EditorHooks
     private static HarmonyMethod Hook(string name, int priority = Priority.First) =>
         name == null ? null : new HarmonyMethod(typeof(EditorHooks), name) { priority = priority };
 
-    internal static void Install(Harmony harmony)
+    internal static void Install(HarmonyLib.Harmony harmony)
     {
         var callback = SpeedCallback();
         void Patch(Type type, string name, string prefix, string post = null, string il = null, int overloads = 1)

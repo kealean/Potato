@@ -111,7 +111,7 @@ public sealed class DecorationRuntimeFastPathModule : IPotatoModule
         particleRenderers.Clear();
     }
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         DecoStore.Install(harmony, lookup);
         TurningFloors.Install(harmony);

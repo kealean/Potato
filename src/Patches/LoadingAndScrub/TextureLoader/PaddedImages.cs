@@ -86,7 +86,7 @@ internal static class PaddedImages
         return padded.Exact;
     }
 
-    internal static void Patch(Harmony harmony)
+    internal static void Patch(HarmonyLib.Harmony harmony)
     {
         static HarmonyMethod Hook(string name) => new(AccessTools.DeclaredMethod(typeof(PaddedImages), name));
         Type asset = typeof(TextureManager.CustomSprite), image = typeof(scrVisualDecoration);

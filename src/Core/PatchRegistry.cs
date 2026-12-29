@@ -7,7 +7,7 @@ namespace Potato;
 public sealed partial class PatchRegistry
 {
     public const string HarmonyId = "com.potato.adofai";
-    private readonly Harmony harmony = new(HarmonyId);
+    private readonly HarmonyLib.Harmony harmony = new(HarmonyId);
     private readonly List<IPotatoModule> modules = new();
     private readonly List<IPotatoModule> applied = new();
     private readonly Dictionary<IPotatoModule, string> failures = new();
@@ -66,7 +66,7 @@ public sealed partial class PatchRegistry
         LevelLifecycle.RefreshOwners();
         foreach (var method in harmony.GetPatchedMethods())
         {
-            var info = Harmony.GetPatchInfo(method);
+            var info = HarmonyLib.Harmony.GetPatchInfo(method);
             CountOwned(info.Prefixes);
             CountOwned(info.Postfixes);
             CountOwned(info.Transpilers);
@@ -95,7 +95,11 @@ public sealed partial class PatchRegistry
         try
         {
             FilterRenderOptModule.Shutdown();
+#if ML
+            harmony.UnpatchSelf();
+#else
             harmony.UnpatchAll(HarmonyId);
+#endif
             VirtualModCompat.Reset();
             VirtualTileModule.installed = false;
             applied.Clear();

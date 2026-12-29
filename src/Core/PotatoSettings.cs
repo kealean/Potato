@@ -1,9 +1,15 @@
 using System.Xml.Serialization;
+#if UMM
 using UnityModManagerNet;
+#endif
 
 namespace Potato;
 
+#if UMM
 public sealed class PotatoSettings : UnityModManager.ModSettings
+#else
+public sealed class PotatoSettings
+#endif
 {
     // Loading & Scrub
     [XmlIgnore]
@@ -61,10 +67,10 @@ public sealed class PotatoSettings : UnityModManager.ModSettings
     public bool PrewarmFilters = true;
     // Compiles the code of effects outside of play instead of at its first call.
     public bool PrewarmCode = true;
-    // Direct3D 11 only: the motion blur reads less and gives the same picture.
+    // Only used after a pixel-exact comparison with the stock passes.
     public bool FastMotionBlur = true;
-    // OpenGL only: the Movie blur of the advanced filter event with less than half of the reads. Rarely a colour differs by 1 or 2 of 255.
-    public bool FastMovieBlur = true;
+    // Approximate two-direction Movie blur for advanced filter events.
+    public bool FastMovieBlur;
     public bool ExtraFilterLifetimeFix = true;
     // 1 = native. 0.75 and 0.5 reduce quality on camera Glow/Tilt intermediates.
     public float FilterResolutionScale = 1.0f;
@@ -85,5 +91,23 @@ public sealed class PotatoSettings : UnityModManager.ModSettings
     public bool RecordHitchTiles = true;
     public bool EnableTelemetryOverlay = false;
 
+#if UMM
     public override void Save(UnityModManager.ModEntry entry) => Save(this, entry);
+#else
+    internal static string Directory = "UserData/Potato";
+
+    private static string FilePath => System.IO.Path.Combine(Directory, "Settings.xml");
+
+    internal static PotatoSettings Load()
+    {
+        try
+        {
+            if (System.IO.File.Exists(FilePath))
+                using (var stream = System.IO.File.OpenRead(FilePath))
+                    return (PotatoSettings)new XmlSerializer(typeof(PotatoSettings)).Deserialize(stream) ?? new PotatoSettings();
+        }
+        catch (System.Exception ex) { Main.Warn($"Settings load failed: {ex.Message}"); }
+        return new PotatoSettings();
+    }
+#endif
 }

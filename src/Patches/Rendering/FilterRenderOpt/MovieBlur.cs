@@ -23,11 +23,18 @@ internal static class MovieBlur
 
     internal static void Load(Shader first, Shader second, Shader original)
     {
-        if (!original || !SystemInfo.IsFormatSupported(GraphicsFormat.R16G16B16A16_UNorm, GraphicsFormatUsage.Render)) return;
-        spread = new Material(first) { hideFlags = HideFlags.HideAndDontSave };
-        join = new Material(second) { hideFlags = HideFlags.HideAndDontSave };
+        if (!original || !SystemInfo.IsFormatSupported(GraphicsFormat.R16G16B16A16_UNorm, GraphicsFormatUsage.Render))
+        {
+            Main.Warn("Movie blur uses the game shader: missing reference shader or unsupported target format.");
+            return;
+        }
         int worst = 256;
-        try { worst = Test(original); }
+        try
+        {
+            spread = new Material(first) { hideFlags = HideFlags.HideAndDontSave };
+            join = new Material(second) { hideFlags = HideFlags.HideAndDontSave };
+            worst = Test(original);
+        }
         catch (Exception ex) { Main.Warn($"The Movie blur self-test stopped: {ex.Message}"); }
         Release();
         Main.Log($"Movie blur self-test: differs by up to {worst} of 255");
@@ -114,6 +121,7 @@ internal static class MovieBlur
                 hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
             };
             if (images[i].Create()) continue;
+            Main.Warn("Movie blur uses the game shader: could not allocate the intermediate image.");
             Release();
             failed = true;
             return false;

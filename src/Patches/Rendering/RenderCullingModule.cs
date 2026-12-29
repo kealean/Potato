@@ -12,7 +12,7 @@ public sealed class RenderCullingModule : IPotatoModule
     public string Id => nameof(PotatoSettings.RenderCulling);
     public bool IsEnabled(PotatoSettings settings) => settings.RenderCulling;
 
-    public void Apply(Harmony harmony, PotatoContext ctx)
+    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
     {
         Watch(harmony);
         HarmonyMethod Hook(string name) => new(typeof(RenderCullingModule), name) { priority = Priority.First };
@@ -48,7 +48,7 @@ public sealed class RenderCullingModule : IPotatoModule
     }
 
     // DecorationRuntimeFastPathModule skips rows whose setters were not called. Another mod's hook on one of these could change a row unseen.
-    internal static void Watch(Harmony harmony)
+    internal static void Watch(HarmonyLib.Harmony harmony)
     {
         RenderGuard.Install(harmony);
         RenderGuard.Watch(AccessTools.DeclaredMethod(typeof(scrDecorationManager), "LateUpdate", Type.EmptyTypes));

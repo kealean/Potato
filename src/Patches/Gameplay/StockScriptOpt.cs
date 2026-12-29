@@ -10,7 +10,7 @@ namespace Potato;
 // Unchanged scale and emission writes stay: Unity handles them as fast as the read a guard would need.
 internal static class StockScriptOpt
 {
-    internal static void Apply(Harmony harmony)
+    internal static void Apply(HarmonyLib.Harmony harmony)
     {
         static HarmonyMethod Patch(string name) => new(typeof(StockScriptOpt), name);
         var frame = Method<PlanetSprite>("LateUpdate");

@@ -137,12 +137,13 @@ static partial class Program
         RunSuite("patches-defaults", () =>
         {
             Console.WriteLine("Defaults / On");
+            Require(!settings.FastMovieBlur, "Lossy rendering must be opt-in");
             defaultCount = Verify(ctx);
             CheckEditorRelease();
         }, "patches");
         RunSuite("patches-allon", () =>
         {
-            settings.TraceCameraPasses =
+            settings.FastMovieBlur = settings.TraceCameraPasses =
                 settings.BulkEditorPicking = settings.PrewarmRecolorMeshes =
                 settings.EnableTelemetryOverlay = settings.ExperimentalDeferGcInPlay = settings.DisableRewired = settings.SmoothPlanets = true;
             settings.FilterResolutionScale = 0.5f;
