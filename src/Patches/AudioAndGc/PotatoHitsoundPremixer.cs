@@ -470,7 +470,7 @@ internal sealed class PotatoHitsoundPremixer : MonoBehaviour
         int skip = builtIn ? (int)Math.Round(Math.Max(lead - fx.startEffectOffset, 0) * Rate) : 0;
         if (skip >= pcm.Frames) return false;
         var voice = new HitsoundVoice(pcm, HitsoundTimeline.ScheduledFrame(at - lead, Rate), Math.Min(1f, fx.volume),
-            end, false, Math.Min(3f, fx.pitch), skip);
+            end, Math.Min(3f, fx.pitch), skip);
         return !triggers.Push(voice);
     }
 }
