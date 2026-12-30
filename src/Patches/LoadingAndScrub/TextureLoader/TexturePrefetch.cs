@@ -63,6 +63,8 @@ internal sealed class TexturePrefetch
     // Tests decode without a player, into plain memory.
     private bool direct, stopped;
     private int workers, probing, active;
+    // The most bytes that a worker reads at once, so that its buffer need not be larger.
+    private int longest;
 
     internal static void Start(string chart, ChartDraft draft)
     {
@@ -417,8 +419,13 @@ internal sealed class TexturePrefetch
                     done = image.Probe();
                     if (done && !direct) image.Pixels = Marshal.AllocHGlobal(image.Size);
                 }
-                else if (image.Cached != null) done = TextureCache.Read(image.Cached, block, ref buffer, image.Pixels, image.Size);
-                else done = image.Fill(ref buffer);
+                else
+                {
+                    int need = image.Cached?.Sizes[block] ?? (int)image.Length;
+                    // A few very large files must not make every worker keep as much.
+                    if (buffer == null || buffer.Length < need) buffer = new byte[Math.Max(need, Math.Min(longest, 4 << 20))];
+                    done = image.Cached != null ? TextureCache.Read(image.Cached, block, ref buffer, image.Pixels, image.Size) : image.Fill(ref buffer);
+                }
             }
             // Optional native library or file unavailable, or allocation failed.
             catch (Exception ex)
@@ -546,6 +553,9 @@ internal sealed class TexturePrefetch
             kept.Add(image.Cached);
         }
         TextureCache.Keep(kept);
+        foreach (var image in sized)
+            if (image.Cached == null) longest = Math.Max(longest, (int)image.Length);
+            else foreach (int size in image.Cached.Sizes) longest = Math.Max(longest, size);
         foreach (var image in sized)
             if (image.Cached == null && !verified.ContainsKey(image.Profile)) verified.Add(image.Profile, image.Kind());
         // Largest first keeps the workers evenly busy. With too little room for everything, the next request matters more.
