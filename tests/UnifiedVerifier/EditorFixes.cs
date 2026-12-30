@@ -17,6 +17,7 @@ internal sealed partial class VirtualFixture
         ImpliedFields(dir);
         ChangedFiles(dir);
         SavedCaches(dir);
+        ReadDuringRebuild(dir);
         CarriedClipboard(dir);
         DisabledRows(dir);
         LargeHistory(dir);
@@ -331,6 +332,24 @@ internal sealed partial class VirtualFixture
         WaitForCache(path);
         File.Delete(bin);
         Console.WriteLine("Caches of saves PASS");
+    }
+
+    // Decorations that stick to a tile read it in every frame, also while a worker rewrites the tiles.
+    static void ReadDuringRebuild(string dir)
+    {
+        string path = Path.Combine(dir, "rebuild.adofai");
+        File.WriteAllText(path, ChartText("\"version\":19,\"bpm\":120", new[] { "{\"floor\":3,\"eventType\":\"Twirl\"}" }, new string[0], 100000));
+        using var d = Open(path);
+        Project(d);
+        using var edit = d.Begin(d.Revision, LogicalSelection.Range(1, 1), true);
+        edit.SetAngle(1, 90);
+        var job = d.Commit(edit, Clock(d), default, (_, _) => { }, e => throw e);
+        Check(job.MoveNext(), "rebuild on a worker");
+        d.ReadEditor(100000, E.None, out var during);
+        Run(job);
+        d.ReadEditor(100000, E.None, out var after);
+        Check(during.Pose.Position == after.Pose.Position && during.Pose.Color == after.Pose.Color, "tile read during a rebuild");
+        Console.WriteLine("Tiles read during a rebuild PASS");
     }
 
     static void ChangedFiles(string dir)

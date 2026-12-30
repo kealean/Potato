@@ -409,16 +409,25 @@ internal sealed partial class EditorDocument
         else publish(new EditImpact { Revision = Revision, OldCount = Count, NewCount = Count, End = Count, Mask = All, Files = true });
     }
 
-    public void ReadEditor(int floor, E filter, out EditorVisual visual) => Store.ReadEditor(floor, filter, out visual);
+    public void ReadEditor(int floor, E filter, out EditorVisual visual)
+    {
+        // The game's decoration update runs in every frame, also while a worker rewrites the store.
+        if (busy) Settle();
+        Store.ReadEditor(floor, filter, out visual);
+    }
+
+    private void Settle()
+    {
+        if (running == null || running.IsCompleted) return;
+        try { running.GetAwaiter().GetResult(); }
+        catch (Exception) when (running.IsCanceled || running.IsFaulted) { }
+    }
+
     public void LeafBounds(int first, int end, out Bounds box) => Store.EditorBounds(first, end, out box);
 
     public void Dispose()
     {
-        if (running != null && !running.IsCompleted)
-        {
-            try { running.GetAwaiter().GetResult(); }
-            catch (Exception) when (running.IsCanceled || running.IsFaulted) { }
-        }
+        Settle();
         StopAhead();
         Store?.Dispose();
         current = null; clipboard = null; Facade = null; shown = shownDecorations = null;
