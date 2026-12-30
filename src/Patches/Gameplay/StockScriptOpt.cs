@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 using static Potato.GameplayIL;
@@ -17,7 +18,25 @@ internal static class StockScriptOpt
         if (RenderGuard.Exclusive(frame)) harmony.Patch(frame, transpiler: Patch(nameof(FrameId)));
         if (RenderGuard.Exclusive(Text)) harmony.Patch(Text, prefix: Patch(nameof(Label)), postfix: Patch(nameof(KeepLabel)));
         harmony.Patch(Method<scrFailBar>("DidFail", typeof(bool)), transpiler: Patch(nameof(DeathStates)));
+        if (RenderGuard.Exclusive(AccessTools.PropertyGetter(typeof(RDInput), nameof(RDInput.mouseScrollDelta))))
+            harmony.Patch(Method<scnEditor>("Update"), transpiler: Patch(nameof(Scrolling)));
     }
+
+    // Only a turn of the wheel uses what the pointer is over.
+    private static IEnumerable<CodeInstruction> Scrolling(IEnumerable<CodeInstruction> instructions)
+    {
+        var code = new List<CodeInstruction>(instructions);
+        int i = code.FindIndex(op => op.opcode == OpCodes.Isinst && Equals(op.operand, typeof(CustomStandaloneInputModule)));
+        if (i < 3 || code[i - 3].opcode != OpCodes.Ldarg_0 || code[i + 3].opcode != OpCodes.Brfalse && code[i + 3].opcode != OpCodes.Brfalse_S)
+        {
+            Main.Warn("scnEditor.Update: unexpected scroll check, using stock");
+            return code;
+        }
+        code.InsertRange(i - 3, new[] { CodeInstruction.Call(typeof(StockScriptOpt), nameof(Scrolled)).MoveLabelsFrom(code[i - 3]), new(OpCodes.Brfalse, code[i + 3].operand) });
+        return code;
+    }
+
+    private static bool Scrolled() => Mathf.Abs(Input.mouseScrollDelta.y) > .05f;
 
     private static readonly System.Reflection.MethodInfo Text =
         AccessTools.DeclaredMethod(typeof(RDString), "Get", new[] { typeof(string), typeof(Dictionary<string, object>) });
