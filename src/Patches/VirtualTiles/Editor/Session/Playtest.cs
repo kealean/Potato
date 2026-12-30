@@ -2,9 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Enumeration;
-using System.Linq;
-using System.Runtime.InteropServices;
 using ADOFAI;
 using DG.Tweening;
 using HarmonyLib;
@@ -93,7 +90,6 @@ internal sealed partial class EditorSession
     // Windows answers for one file in about 40 us, and a chart can have thousands.
     internal static bool Unchanged(List<(string Path, DateTime Time)> times)
     {
-        times = Unlisted(times);
         const int part = 64;
         int changed = 0;
         System.Threading.Tasks.Parallel.For(0, (times.Count + part - 1) / part, (first, state) =>
@@ -127,30 +123,6 @@ internal sealed partial class EditorSession
         foreach (var pair in holder.customSprites)
             if (pair.Value != null) times.Add((Path.Combine(directory, pair.Key), pair.Value.fileLastModified));
         if (Unchanged(times)) session.seen = (Time.frameCount, holder, directory);
-    }
-
-    // A listing holds the times of a whole folder. It can lag behind while a program still has a file open, so the file itself
-    // is asked when the two differ.
-    private static List<(string Path, DateTime Time)> Unlisted(List<(string Path, DateTime Time)> times)
-    {
-        if (times.Count < ManyFiles || !RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return times;
-        var left = new List<(string Path, DateTime Time)>();
-        foreach (var folder in times.GroupBy(file => Path.GetDirectoryName(file.Path)))
-        {
-            var files = folder.ToList();
-            Dictionary<string, DateTime> found = null;
-            if (files.Count >= ManyFiles)
-                try
-                {
-                    found = new FileSystemEnumerable<(string Name, DateTime Time)>(folder.Key,
-                        (ref FileSystemEntry e) => (e.FileName.ToString(), e.LastWriteTimeUtc.UtcDateTime))
-                        .Take(files.Count * 8).ToDictionary(e => e.Name, e => e.Time, StringComparer.OrdinalIgnoreCase);
-                }
-                catch (Exception) { }
-            left.AddRange(found == null ? files :
-                files.Where(file => !found.TryGetValue(Path.GetFileName(file.Path), out var time) || time != file.Time));
-        }
-        return left;
     }
 
     private sealed class PlayAssets
