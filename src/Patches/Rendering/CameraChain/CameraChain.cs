@@ -94,7 +94,7 @@ internal static partial class CameraChain
     private static Entry lastStatic, lastMoving;
     private static bool noStatic, noMoving, noOverlay;
     // Filters and other scripts that draw with a background camera. Events turn them on and off.
-    private static readonly List<MonoBehaviour> fixedPainters = new(), movingPainters = new();
+    private static readonly List<MonoBehaviour> painters = new();
     private static int components;
     private static CameraClearFlags clear;
     private static Color color;
@@ -122,8 +122,7 @@ internal static partial class CameraChain
         overlays.Clear();
         foldable = copyable = false;
         lastStatic = lastMoving = null;
-        fixedPainters.Clear();
-        movingPainters.Clear();
+        painters.Clear();
         components = 0;
         rig = scrCamera.instance;
         var data = scnGame.instance.levelData;
@@ -267,10 +266,9 @@ internal static partial class CameraChain
 
     private static bool FindPainters()
     {
-        fixedPainters.Clear();
-        movingPainters.Clear();
+        painters.Clear();
         components = Components();
-        return Painters(cameras[0], fixedPainters) && Painters(cameras[1], movingPainters);
+        return Painters(cameras[0], painters) && Painters(cameras[1], painters);
     }
 
     private static bool On(List<MonoBehaviour> scripts)
@@ -290,7 +288,7 @@ internal static partial class CameraChain
         if (!stock || !rig || rig.enableCustomFPS || Camera.allCamerasCount != 4) return;
         foreach (var camera in cameras)
             if (!camera || !camera.isActiveAndEnabled || camera.commandBufferCount != 0) return;
-        // A filter of the moving background reads what both background cameras drew. The fixed one can still go while it only clears.
+        // A filter of a background camera reads what the background cameras drew, so they stay apart while one is on.
         if (Components() != components) stock = FindPainters();
         if (!stock) return;
         Camera fixedCamera = cameras[0], moving = cameras[1], main = cameras[2], overlay = cameras[3];
@@ -299,8 +297,7 @@ internal static partial class CameraChain
         var video = scnGame.instance.videoBG;
         // The hall of mirrors keeps the last picture and clears only the depth.
         var start = fixedCamera.clearFlags;
-        bool filtered = On(movingPainters);
-        bool foldBg = !On(fixedPainters) && (!filtered || moving.clearFlags == CameraClearFlags.Depth) && start is (CameraClearFlags.SolidColor or CameraClearFlags.Depth) &&
+        bool foldBg = !On(painters) && start is (CameraClearFlags.SolidColor or CameraClearFlags.Depth) &&
             !(video && video.isActiveAndEnabled) && moving.targetTexture == target && fixedCamera.targetTexture == target;
         noStatic = noMoving = folded = false;
         if (foldBg)
@@ -308,7 +305,7 @@ internal static partial class CameraChain
             foreach (var entry in flashes) entry.Fade();
             int fixedMask = fixedCamera.cullingMask, movingMask = moving.cullingMask;
             noStatic = !Shown(fixedMask, ref lastStatic);
-            if (!filtered && moving.clearFlags == CameraClearFlags.Depth)
+            if (moving.clearFlags == CameraClearFlags.Depth)
             {
                 noMoving = !Shown(movingMask, ref lastMoving);
                 if (!noMoving && main.clearFlags == CameraClearFlags.Nothing)
