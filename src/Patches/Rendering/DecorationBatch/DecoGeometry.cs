@@ -501,7 +501,8 @@ internal static partial class DecoBatch
         {
             ref var s = ref owner.At(i);
             if (!Draws(s)) continue;
-            trees[Cohort(s)] ??= new Node[capacity * 2];
+            // A smaller chart never uses a tree.
+            if (n > FlatRows) trees[Cohort(s)] ??= new Node[capacity * 2];
             keys[cursor] = s.Position.x - s.Position.x * s.Parallax.x;
             ids[cursor++] = i;
         }
