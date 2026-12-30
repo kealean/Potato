@@ -50,8 +50,61 @@ static partial class Program
             return false;
         }
 
+        static AudioClip made;
+        static int madeFrames;
+        static float[] written;
+        delegate int SetClip(IntPtr clip, IntPtr span, int offset);
+        [DllImport("__Internal")]
+        static extern void mono_add_internal_call(string name, SetClip callback);
+        static readonly SetClip SetSamples = (_, span, offset) =>
+        {
+            Marshal.Copy(Marshal.ReadIntPtr(span), written, offset * 2, Marshal.ReadInt32(span, IntPtr.Size));
+            return 1;
+        };
+        static readonly ShaderId Channels = _ => 2, Samples = _ => madeFrames, Frequency = _ => rate, Zero = _ => 0, Loaded = _ => 2;
+        static bool Create(int lengthSamples, ref AudioClip __result) { madeFrames = lengthSamples; __result = made; return false; }
+
+        static void Clips()
+        {
+            Program.mono_add_internal_call("UnityEngine.AudioClip::get_channels_Injected", Channels);
+            Program.mono_add_internal_call("UnityEngine.AudioClip::get_samples_Injected", Samples);
+            mono_add_internal_call("UnityEngine.AudioClip::SetData_Injected", SetSamples);
+            using var objects = new UnityObjects();
+            made = objects.Live<AudioClip>();
+            var h = new Harmony("tests.audio.clips");
+            h.Patch(AccessTools.DeclaredMethod(typeof(AudioClip), "Create", new[] { typeof(string), typeof(int), typeof(int), typeof(int),
+                typeof(bool), typeof(AudioClip.PCMReaderCallback), typeof(AudioClip.PCMSetPositionCallback) }),
+                prefix: new HarmonyMethod(typeof(AudioTransport), nameof(Create)));
+            try
+            {
+                // Two and a half pieces, decoded 4096 bytes at a time as from a file.
+                const int total = 2 * 32768 + 16384;
+                var type = typeof(AudioAndHitsoundOptModule);
+                var state = Activator.CreateInstance(type.GetNestedType("StreamState", System.Reflection.BindingFlags.NonPublic));
+                AccessTools.Field(state.GetType(), "Chunks").SetValue(state, new System.Collections.Generic.List<short[]>());
+                short Pcm(int i) => (short)(i * 7919);
+                var bytes = new byte[4096];
+                for (int at = 0; at < total; at += 2048)
+                {
+                    for (int i = 0; i < 2048; i++) BitConverter.GetBytes(Pcm(at + i)).CopyTo(bytes, i * 2);
+                    Invoke(type, "AppendPcm", state, bytes, bytes.Length);
+                }
+                var data = new AudioClipData { frequency = rate, channelCount = 2, frameCount = total / 2 };
+                var table = Field<object>(type, "decoded");
+                table.GetType().GetMethod("Add").Invoke(table, new[] { data, state });
+                written = new float[total];
+                var call = new object[] { data, null };
+                Require(!(bool)AccessTools.Method(type, "CreateDecoded").Invoke(null, call) && ReferenceEquals(call[1], made) &&
+                    madeFrames == total / 2, "decoded clip");
+                for (int i = 0; i < total; i++) Require(written[i] == Pcm(i) * 1f / 32767f, "decoded sample " + i);
+                Console.WriteLine("MP3 clip filled in pieces, every sample as stock PASS");
+            }
+            finally { h.UnpatchAll(h.Id); written = null; made = null; }
+        }
+
         internal static void Check()
         {
+            Clips();
             mono_add_internal_call("UnityEngine.AudioSource::GetPitch_Injected", Speed);
             mono_add_internal_call("UnityEngine.AudioSettings::GetDSPBufferSize", DspBuffer);
             Program.mono_add_internal_call("UnityEngine.AudioSettings::GetSampleRate", Rate);

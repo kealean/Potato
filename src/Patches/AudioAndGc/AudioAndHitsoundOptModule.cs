@@ -61,8 +61,6 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
     private static readonly MethodInfo mp3OnSeek = AccessTools.DeclaredMethod(typeof(RDMP3Stream), "OnAudioSetPosition");
     private static readonly AccessTools.FieldRef<AudioClipData, string> clipDataPath =
         AccessTools.FieldRefAccess<AudioClipData, string>("path");
-    private static readonly AccessTools.FieldRef<AudioClipData, float[]> clipDataSamples =
-        AccessTools.FieldRefAccess<AudioClipData, float[]>("samples");
     private static readonly AccessTools.FieldRef<AudioClipData, bool> clipDataStop =
         AccessTools.FieldRefAccess<AudioClipData, bool>("stop");
     private static readonly Action<AudioClipData, bool> clipDataSetLoaded =
@@ -89,6 +87,7 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         public bool Disposed;
     }
     private static readonly ConditionalWeakTable<RDMP3Stream, StreamState> streams = new();
+    private static readonly ConditionalWeakTable<AudioClipData, StreamState> decoded = new();
     private static bool inScrub;
     private static scrConductor scrubConductor;
     private static double scrubTargetTime = double.NaN;
@@ -157,7 +156,7 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         Prefix(typeof(RDMP3Stream), "OnAudioSetPosition", nameof(SeekMp3));
         Prefix(typeof(RDMP3Stream), "Unload", nameof(UnloadMp3));
         Prefix(typeof(AudioClipData), "LoadFromPath", nameof(LoadMp3Data));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(AudioClipData), "CreateAudioClip"), postfix: Patch(nameof(ReleaseMp3Data)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(AudioClipData), "CreateAudioClip"), prefix: Patch(nameof(CreateDecoded)));
         var conductor = typeof(scrConductor);
         readSchedule = (Action<scrConductor>)AccessTools.Method(typeof(AudioAndHitsoundOptModule), nameof(BindSchedule))
             .MakeGenericMethod(AccessTools.Field(conductor, "hitSoundsData").FieldType.GetGenericArguments()[0],
@@ -387,47 +386,42 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
     {
         clipDataPath(__instance) = path;
         using var stream = new MP3Stream(path);
-        var chunks = new List<short[]>(64);
+        var state = new StreamState { Chunks = new List<short[]>(64) };
         var buf = new byte[4096];
-        int total = 0, read = 4096;
+        int read = 4096;
         while (read == 4096 && stream.Length - stream.Position >= 1000 && !clipDataStop(__instance))
         {
             read = stream.Read(buf, 0, 4096);
-            int i = 0, limit = read & ~1;
-            while (i < limit)
-            {
-                int ci = total >> PcmChunkShift;
-                int off = total & PcmChunkMask;
-                short[] chunk;
-                if (ci < chunks.Count) chunk = chunks[ci];
-                else { chunk = new short[PcmChunkSize]; chunks.Add(chunk); }
-                int take = Math.Min((limit - i) >> 1, PcmChunkSize - off);
-                for (int k = 0; k < take; k++, i += 2)
-                    chunk[off + k] = (short)((buf[i + 1] << 8) | buf[i]);
-                total += take;
-            }
+            AppendPcm(state, buf, read);
         }
         if (clipDataStop(__instance)) return false;
         __instance.frequency = stream.Frequency;
         __instance.channelCount = stream.ChannelCount;
-        __instance.frameCount = __instance.channelCount > 0 ? total / __instance.channelCount : 0;
-        var flat = new float[total];
-        int written = 0;
-        for (int c = 0; c < chunks.Count && written < total; c++)
-        {
-            var chunk = chunks[c];
-            int take = Math.Min(total - written, chunk.Length);
-            for (int k = 0; k < take; k++) flat[written + k] = chunk[k] / 32767f;
-            written += take;
-        }
-        clipDataSamples(__instance) = flat;
+        __instance.frameCount = __instance.channelCount > 0 ? state.SampleCount / __instance.channelCount : 0;
+        decoded.Remove(__instance);
+        decoded.Add(__instance, state);
         stream.Flush();
         stream.Close();
         clipDataSetLoaded(__instance, true);
         return false;
     }
 
-    private static void ReleaseMp3Data(AudioClipData __instance) => clipDataSamples(__instance) = null;
+    // Copy the song into the clip piece by piece. One float[] for a five minute song is 100 MB that the heap never gives back.
+    private static bool CreateDecoded(AudioClipData __instance, ref AudioClip __result)
+    {
+        if (!decoded.TryGetValue(__instance, out var state)) return true;
+        int channels = __instance.channelCount, total = __instance.frameCount * channels;
+        __result = AudioClip.Create("audio", __instance.frameCount, channels, __instance.frequency, stream: false);
+        var part = new float[PcmChunkSize];
+        for (int at = 0; at < total; at += PcmChunkSize)
+        {
+            var chunk = state.Chunks[at >> PcmChunkShift];
+            int count = Math.Min(PcmChunkSize, total - at);
+            for (int i = 0; i < count; i++) part[i] = chunk[i] / 32767f;
+            __result.SetData(new ReadOnlySpan<float>(part, 0, count), at / channels);
+        }
+        return false;
+    }
 
     internal static bool CanPreload() =>
         RenderGuard.Exclusive(AccessTools.DeclaredMethod(typeof(AudioManager), "FindOrLoadAudioClip",
