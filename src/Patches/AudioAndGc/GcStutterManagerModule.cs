@@ -40,8 +40,6 @@ public sealed class GcStutterManagerModule : IPotatoModule
         AccessTools.FieldRefAccess<scrCamera, RenderTexture>("camRT");
     private static readonly AccessTools.FieldRef<scrCamera, MeshRenderer> cameraQuad =
         AccessTools.FieldRefAccess<scrCamera, MeshRenderer>("camQuadMesh");
-    private static readonly AccessTools.FieldRef<scnEditor, Material> editorLineMat =
-        AccessTools.FieldRefAccess<scnEditor, Material>("lineMaterial");
     private static readonly AccessTools.FieldRef<scrLevelMaker, Material> levelHoldMat =
         AccessTools.FieldRefAccess<scrLevelMaker, Material>("holdMaterial");
     private static readonly AccessTools.FieldRef<scrLevelMaker, List<GameObject>> levelHoldGos =
@@ -145,7 +143,7 @@ public sealed class GcStutterManagerModule : IPotatoModule
         if (__state && (!__instance || __state != cameraRt(__instance))) UnityEngine.Object.Destroy(__state);
     }
 
-    // PauseMenu, TakeScreenshot, PracticeTimeline, scrCamera, scrLevelMaker, scnEditor and scrController have no OnDestroy, leaking scene RTs, textures and materials.
+    // PauseMenu, TakeScreenshot, PracticeTimeline, scrCamera, scrLevelMaker and scrController have no OnDestroy, leaking scene RTs, textures and materials.
     private static void CleanScene(scnGame __instance)
     {
         if (!__instance) return;
@@ -173,13 +171,6 @@ public sealed class GcStutterManagerModule : IPotatoModule
                 rt = null;
             }
         }
-        var editor = ADOBase.editor;
-        if (editor && editor.gameObject.scene == targetScene)
-        {
-            ref var eLine = ref editorLineMat(editor);
-            if (eLine) UnityEngine.Object.Destroy(eLine);
-            eLine = null;
-        }
         var lm = ADOBase.lm;
         if (lm && lm.gameObject.scene == targetScene)
         {
@@ -195,11 +186,6 @@ public sealed class GcStutterManagerModule : IPotatoModule
         lineMat = null;
         var menu = controller.pauseMenu;
         if (!menu) return;
-        if (menu.vignetteMaterial)
-        {
-            UnityEngine.Object.Destroy(menu.vignetteMaterial);
-            menu.vignetteMaterial = null;
-        }
         ref var planetsRt = ref pausePlanetsRt(menu);
         if (planetsRt)
         {
@@ -239,7 +225,7 @@ public sealed class GcStutterManagerModule : IPotatoModule
     private static void PruneFloorMeshCache(Scene _)
     {
         var cache = FloorMesh.cache;
-        if (cache == null || cache.Count <= 128) return;
+        if (cache == null || cache.Count <= 4096) return;
         var live = new HashSet<string>(StringComparer.Ordinal);
         foreach (var fm in UnityEngine.Object.FindObjectsByType<FloorMesh>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             if (fm && fm.cacheKey != null) live.Add(fm.cacheKey);
