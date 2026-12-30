@@ -11,7 +11,7 @@ namespace Potato;
 public sealed class Loader : MelonMod
 {
     public override void OnInitializeMelon() =>
-        Main.InitializeML(Path.GetDirectoryName(typeof(Loader).Assembly.Location), Path.Combine(MelonEnvironment.UserDataDirectory, "Potato"));
+        Main.InitializeML(Path.Combine(MelonEnvironment.UserDataDirectory, "Potato"));
     public override void OnUpdate() => Main.OnUpdateML();
     public override void OnDeinitializeMelon() => Main.ShutdownML();
 }

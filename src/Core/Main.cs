@@ -56,11 +56,11 @@ public static class Main
 #endif
 
 #if ML
-    internal static void InitializeML(string modDir, string dataDir)
+    internal static void InitializeML(string dataDir)
     {
         try
         {
-            NativeCodec.Folder = modDir;
+            NativeCodec.Folder = dataDir;
             PotatoSettings.Directory = dataDir;
             Context = new PotatoContext(new object(), PotatoSettings.Load());
             PrepareContext();

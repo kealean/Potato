@@ -80,13 +80,17 @@
     <Copy SourceFiles="@(PackageFile)" DestinationFolder="$(PackageFolder)Potato" />
     <ZipDirectory SourceDirectory="$(PackageFolder)" DestinationFile="bin/$(Configuration)/Potato.zip" Overwrite="true" />
   </Target>
-  <!-- ML: unpacked over the game root, so the DLL lands in Mods/. -->
+  <!-- ML: unpacked over the game root, so the DLL lands in Mods/. The native libraries go beside the settings, because MelonLoader reads every DLL in Mods/ as a mod. -->
   <Target Name="PackageML" AfterTargets="Build" Condition="'$(Configuration)' == 'Release_ML'">
     <PropertyGroup>
       <PackageFolder>$(IntermediateOutputPath)ml-package/</PackageFolder>
     </PropertyGroup>
+    <ItemGroup>
+      <NativeFile Include="native/bin/PotatoNative*.dll;native/bin/PotatoNative*.so;native/bin/PotatoNative*.dylib" />
+    </ItemGroup>
     <RemoveDir Directories="$(PackageFolder)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PackageFolder)Mods" />
+    <Copy SourceFiles="@(NativeFile)" DestinationFolder="$(PackageFolder)UserData/Potato" />
     <ZipDirectory SourceDirectory="$(PackageFolder)" DestinationFile="bin/$(Configuration)/Potato.zip" Overwrite="true" />
   </Target>
 </Project>
