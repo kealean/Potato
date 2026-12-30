@@ -19,6 +19,7 @@ internal static class StockScriptOpt
         if (RenderGuard.Exclusive(Text)) harmony.Patch(Text, prefix: Patch(nameof(Label)), postfix: Patch(nameof(KeepLabel)));
         harmony.Patch(Method<scrFailBar>("DidFail", typeof(bool)), transpiler: Patch(nameof(DeathStates)));
         harmony.Patch(Method<scrController>("Update"), transpiler: Patch(nameof(Combos)));
+        harmony.Patch(Method<scrPortalParticles>("Refresh"), prefix: Patch(nameof(Portal)));
         if (RenderGuard.Exclusive(AccessTools.PropertyGetter(typeof(RDInput), nameof(RDInput.mouseScrollDelta))))
             harmony.Patch(Method<scnEditor>("Update"), transpiler: Patch(nameof(Scrolling)));
     }
@@ -34,6 +35,37 @@ internal static class StockScriptOpt
             if (op.Calls(stock)) op.operand = AccessTools.Method(typeof(StockScriptOpt), nameof(Combo));
             yield return op;
         }
+    }
+
+    private static scrPortalParticles portal;
+    private static bool portalTrial;
+    private static float portalAlpha;
+    private static Color portalColor;
+
+    // The stock method writes every renderer again each frame, and switches the icon on and off again unless it is shown.
+    private static bool Portal(scrPortalParticles __instance, FloorRenderer ___floor)
+    {
+        var p = __instance;
+        if (!EngineLoop.Active || p.disabled || !___floor)
+        {
+            portal = null;
+            return true;
+        }
+        var material = ___floor.material;
+        float alpha = material.HasProperty(scrFloor.ShaderProperty_Alpha) ? material.GetFloat(scrFloor.ShaderProperty_Alpha) : ___floor.color.a;
+        var color = p.speedTrial ? ADOBase.gc.speedPortalColor : p.color;
+        if (!ReferenceEquals(portal, p) || portalTrial != p.speedTrial || !portalAlpha.Equals(alpha) || !portalColor.Equals(color))
+        {
+            (portal, portalTrial, portalAlpha, portalColor) = (p, p.speedTrial, alpha, color);
+            return true;
+        }
+        float scale = ___floor.transform.localScale.x;
+        if (alpha < 1f || scale < 1f)
+        {
+            if (p.ps.isEmitting) p.ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        else if (alpha == 1f && scale == 1f && p.ps.isStopped) p.ps.Play();
+        return false;
     }
 
     // Only a turn of the wheel uses what the pointer is over.
@@ -76,6 +108,7 @@ internal static class StockScriptOpt
 
     internal static void ForgetLabels()
     {
+        portal = null;
         labels.Clear();
         language = RDString.language;
         gamepad = ADOBase.isGamepad;
