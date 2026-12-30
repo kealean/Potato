@@ -479,6 +479,7 @@ static partial class Program
             "scnGame.LoadLevel" => "LoadCall,Sweep",
             "scnGame.FinishCustomLevelLoading" or "scnGame.ResetScene" => "Components,Project",
             "scrConductor.Update" => "HitNames,Update",
+            "scrController.Update" => "Combos,PlayerLoops",
             "scrPlanet.MoveToNextFloor" => "Landing,Project",
             "scrPlanet.ScrubToFloorNumber" => "Seek,PlanetSeek",
             "ffxCameraPlus.StartEffect" => "CameraIL,CameraReads",

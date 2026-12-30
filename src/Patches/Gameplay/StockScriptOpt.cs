@@ -18,8 +18,22 @@ internal static class StockScriptOpt
         if (RenderGuard.Exclusive(frame)) harmony.Patch(frame, transpiler: Patch(nameof(FrameId)));
         if (RenderGuard.Exclusive(Text)) harmony.Patch(Text, prefix: Patch(nameof(Label)), postfix: Patch(nameof(KeepLabel)));
         harmony.Patch(Method<scrFailBar>("DidFail", typeof(bool)), transpiler: Patch(nameof(DeathStates)));
+        harmony.Patch(Method<scrController>("Update"), transpiler: Patch(nameof(Combos)));
         if (RenderGuard.Exclusive(AccessTools.PropertyGetter(typeof(RDInput), nameof(RDInput.mouseScrollDelta))))
             harmony.Patch(Method<scnEditor>("Update"), transpiler: Patch(nameof(Scrolling)));
+    }
+
+    // The stock method asks for four modifier keys first.
+    private static bool Combo(bool control, bool shift, KeyCode key) => Input.GetKeyDown(key) && RDEditorUtils.CheckForKeyCombo(control, shift, key);
+
+    private static IEnumerable<CodeInstruction> Combos(IEnumerable<CodeInstruction> instructions)
+    {
+        var stock = AccessTools.DeclaredMethod(typeof(RDEditorUtils), nameof(RDEditorUtils.CheckForKeyCombo));
+        foreach (var op in instructions)
+        {
+            if (op.Calls(stock)) op.operand = AccessTools.Method(typeof(StockScriptOpt), nameof(Combo));
+            yield return op;
+        }
     }
 
     // Only a turn of the wheel uses what the pointer is over.
