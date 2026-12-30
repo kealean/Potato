@@ -137,13 +137,18 @@ static partial class Program
         RunSuite("patches-defaults", () =>
         {
             Console.WriteLine("Defaults / On");
-            Require(!settings.FastMovieBlur, "Lossy rendering must be opt-in");
+            Require(!settings.FastMovieBlur && !settings.CompressTextures, "Lossy rendering must be opt-in");
+            var old = new PotatoSettings { CompressTextures = true, FastMovieBlur = true };
+            old.Upgrade();
+            var chosen = new PotatoSettings { CompressTextures = true, FastMovieBlur = true, Revision = 1 };
+            chosen.Upgrade();
+            Require(!old.CompressTextures && !old.FastMovieBlur && chosen.CompressTextures && chosen.FastMovieBlur, "Old lossy defaults");
             defaultCount = Verify(ctx);
             CheckEditorRelease();
         }, "patches");
         RunSuite("patches-allon", () =>
         {
-            settings.FastMovieBlur = settings.TraceCameraPasses =
+            settings.CompressTextures = settings.FastMovieBlur = settings.TraceCameraPasses =
                 settings.BulkEditorPicking = settings.PrewarmRecolorMeshes =
                 settings.EnableTelemetryOverlay = settings.ExperimentalDeferGcInPlay = settings.DisableRewired = settings.SmoothPlanets = true;
             settings.FilterResolutionScale = 0.5f;
