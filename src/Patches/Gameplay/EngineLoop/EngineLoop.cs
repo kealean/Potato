@@ -116,6 +116,7 @@ internal static class EngineLoop
             Active = true;
             IdleUi.Check();
             IdleScripts.Pause();
+            CoreGroup.Enter();
             int workers = JobsUtility.JobWorkerCount;
             // Physical floors are real renderers, and culling them does fill every worker.
             if (workers > Workers && VirtualTileRuntime.Ready)
@@ -189,6 +190,7 @@ internal static class EngineLoop
     private static void Release()
     {
         Active = false;
+        CoreGroup.Leave();
         if (stockWorkers != 0 && JobsUtility.JobWorkerCount == Workers) JobsUtility.JobWorkerCount = stockWorkers;
         stockWorkers = 0;
         End();
