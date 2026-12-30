@@ -138,45 +138,6 @@ public sealed class FilterReflectionAndBlitFixModule : IPotatoModule
         harmony.Patch(AccessTools.DeclaredMethod(typeof(CameraFilterPack_Blur_Tilt_Shift), "OnRenderImage"), prefix: Patch(nameof(Tilt)));
         foreach (var focus in new[] { typeof(CameraFilterPack_Blur_Focus), typeof(CameraFilterPackLegacy_Blur_Focus) })
             harmony.Patch(AccessTools.DeclaredMethod(focus, "OnRenderImage"), transpiler: Patch(nameof(Focus)));
-        var cleanLut = Patch(nameof(CleanLut));
-        foreach (var type in lutFilterTypes)
-            if (AccessTools.DeclaredMethod(type, "OnDisable") is { } disable)
-                harmony.Patch(disable, postfix: cleanLut);
-    }
-
-    private static readonly Type[] lutFilterTypes =
-    {
-        typeof(CameraFilterPack_Lut_2_Lut), typeof(CameraFilterPack_Lut_2_Lut_Extra),
-        typeof(CameraFilterPack_Lut_Mask), typeof(CameraFilterPack_Lut_PlayWith),
-        typeof(CameraFilterPack_Lut_Plus), typeof(CameraFilterPack_Lut_Simple),
-        typeof(CameraFilterPack_Lut_TestMode)
-    };
-    private static readonly Dictionary<Type, FieldInfo[]> lutFields = BuildLutFields();
-
-    private static Dictionary<Type, FieldInfo[]> BuildLutFields()
-    {
-        var map = new Dictionary<Type, FieldInfo[]>(lutFilterTypes.Length);
-        foreach (var type in lutFilterTypes)
-        {
-            var fields = new List<FieldInfo>(2);
-            if (AccessTools.DeclaredField(type, "converted3DLut") is { } f1) fields.Add(f1);
-            if (AccessTools.DeclaredField(type, "converted3DLut2") is { } f2) fields.Add(f2);
-            map[type] = fields.ToArray();
-        }
-        return map;
-    }
-
-    private static void CleanLut(MonoBehaviour __instance)
-    {
-        if (!__instance || !lutFields.TryGetValue(__instance.GetType(), out var fields)) return;
-        for (int i = 0; i < fields.Length; i++)
-        {
-            if (fields[i].GetValue(__instance) is Texture3D lut && lut)
-            {
-                UnityEngine.Object.DestroyImmediate(lut);
-                fields[i].SetValue(__instance, null);
-            }
-        }
     }
 
     private static readonly FieldInfo planeToCameraField = AccessTools.DeclaredField(typeof(ffxSetFilterAdvancedPlus), "planeToCamera");
