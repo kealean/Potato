@@ -457,6 +457,8 @@ public sealed class FastJsonAndDecodeModule : IPotatoModule
 
     private static DateTime Timestamp(string path, TextureManager manager, string key, int size, bool internalAsset, bool sprite)
     {
+        if (sprite && EditorSession.Fresh(manager, key, path) && manager.customSprites.TryGetValue(key, out var known) && known?.texture)
+            return known.fileLastModified;
         if (depth <= 0 || string.IsNullOrEmpty(path) || !Path.IsPathRooted(path)) return TexturePrefetch.Ask(path, sprite).LastWriteTimeUtc;
         var id = (manager, key, sprite);
         object asset = null;

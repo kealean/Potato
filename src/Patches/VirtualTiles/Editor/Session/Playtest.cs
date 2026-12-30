@@ -112,6 +112,22 @@ internal sealed partial class EditorSession
     }
 
     private const int ManyFiles = 128;
+    // The files of all loaded images were checked in this frame.
+    private (int Frame, TextureManager Holder, string Directory) seen;
+
+    internal static bool Fresh(TextureManager holder, string key, string path) =>
+        Current is { } session && ReferenceEquals(session.seen.Holder, holder) && session.seen.Frame == Time.frameCount &&
+        path == Path.Combine(session.seen.Directory, key);
+
+    // For a step that asks for each image in turn.
+    internal static void CheckImages(TextureManager holder, string directory)
+    {
+        if (Current is not { } session || holder.customSprites.Count < ManyFiles) return;
+        var times = new List<(string Path, DateTime Time)>(holder.customSprites.Count);
+        foreach (var pair in holder.customSprites)
+            if (pair.Value != null) times.Add((Path.Combine(directory, pair.Key), pair.Value.fileLastModified));
+        if (Unchanged(times)) session.seen = (Time.frameCount, holder, directory);
+    }
 
     // A listing holds the times of a whole folder. It can lag behind while a program still has a file open, so the file itself
     // is asked when the two differ.
@@ -241,6 +257,7 @@ internal sealed partial class EditorSession
                 foreach (var pair in files) times.Add((pair.Key, pair.Value));
                 if (!Unchanged(times)) return false;
                 checkedFrame = Time.frameCount;
+                session.seen = (checkedFrame, holder, directory);
                 return true;
             }
             catch (Exception) { return false; }
