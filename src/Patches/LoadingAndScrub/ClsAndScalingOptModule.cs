@@ -55,23 +55,21 @@ public sealed class ClsAndScalingOptModule : IPotatoModule
             postfix: Hook(nameof(CleanTileBlur)));
     }
 
-    // Vanilla checks ContainsKey(levelKey) instead of ContainsKey("portal:" + levelKey), causing redundant disk loads and evicting active textures.
+    // Stock lists a level again on each visit, so the sixth visit unloads the image that is on screen.
     private static bool LoadPortalTexture(scnCLS __instance, string path, string levelKey)
     {
         if (!RDFile.Exists(path)) return false;
         var manager = clsTextures(__instance);
         string key = "portal:" + levelKey;
-        if (!manager.customTextures.ContainsKey(key))
+        // AddTexture keeps an unchanged file and loads a changed one again.
+        manager.AddTexture(key, out _, path, 512);
+        var last = clsLastLoaded(__instance);
+        last.Remove(key);
+        last.Add(key);
+        while (last.Count > 5)
         {
-            manager.AddTexture(key, out _, path, 512);
-            var last = clsLastLoaded(__instance);
-            last.Add(key);
-            while (last.Count > 5)
-            {
-                string oldest = last[0];
-                last.RemoveAt(0);
-                if (oldest != key) manager.UnloadTexture(oldest);
-            }
+            manager.UnloadTexture(last[0]);
+            last.RemoveAt(0);
         }
         if (levelKey == clsLevelToSelect(__instance) && manager.customTextures.TryGetValue(key, out var entry) && entry != null)
             __instance.portalQuad.SetTexture(entry.texture);
@@ -82,7 +80,8 @@ public sealed class ClsAndScalingOptModule : IPotatoModule
     // CustomLevelTile.OnDestroy never releases scrBlur's RenderTexture/Material or its standalone icon Texture2D.
     private static void CleanTileBlur(CustomLevelTile __instance)
     {
-        if (!__instance || !__instance.blur) return;
+        // Before the icon is processed the fields still hold the assets of the prefab.
+        if (!__instance || !__instance.didProcessIcon || !__instance.blur) return;
         var blur = __instance.blur;
         if (blur.destTexture)
         {
