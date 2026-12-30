@@ -41,12 +41,19 @@ internal static partial class DecoBatch
             return;
         }
         var images = new Dictionary<int, Texture2D>();
+        var kept = new HashSet<int>();
         for (int id = 0; id < store.Count; id++)
-            if (rows[id].Owned && store.At(id).Sprite is { } sprite && sprite && sprite.texture is var texture &&
-                !cellSlots.ContainsKey(texture.GetInstanceID())) images[texture.GetInstanceID()] = texture;
-        if (cells && (!cells.IsCreated() || cellColumns + images.Count > CellLimit && images.Count != 0))
         {
-            // Another chart. Its images need the room, and the ones that both show are scanned again.
+            if (!rows[id].Owned || store.At(id).Sprite is not { } sprite || !sprite) continue;
+            var texture = sprite.texture;
+            int key = texture.GetInstanceID();
+            if (!cellSlots.ContainsKey(key)) images[key] = texture;
+            else if (cellMeta.ContainsKey(key)) kept.Add(key);
+        }
+        if (cells && (!cells.IsCreated() || cellColumns + images.Count > CellLimit && images.Count != 0 && kept.Count * 2 < cellColumns))
+        {
+            // Another chart. Its images need the room, and the ones that both show are scanned again. In a chart with more images
+            // than the sheet holds, a new one is drawn from all of its pixels instead.
             ReleaseCells();
             CreateCells(store);
             return;
