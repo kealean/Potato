@@ -6,6 +6,7 @@ using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using ADOFAI;
 using HarmonyLib;
+using MP3Sharp;
 using UnityEngine;
 using UnityEngine.Audio;
 using UnityEngine.UI;
@@ -42,9 +43,34 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
     private static int prepared = -1;
     private static readonly AccessTools.FieldRef<ffxPlaySound, bool> builtIn =
         AccessTools.FieldRefAccess<ffxPlaySound, bool>("useHitSound");
+    private static readonly AccessTools.FieldRef<RDMP3Stream, MP3Stream> mp3Stream =
+        AccessTools.FieldRefAccess<RDMP3Stream, MP3Stream>("stream");
+    private static readonly AccessTools.FieldRef<RDMP3Stream, List<float>> mp3Samples =
+        AccessTools.FieldRefAccess<RDMP3Stream, List<float>>("samples");
+    private static readonly AccessTools.FieldRef<RDMP3Stream, int> mp3Position =
+        AccessTools.FieldRefAccess<RDMP3Stream, int>("position");
+    private static readonly AccessTools.FieldRef<RDMP3Stream, bool> mp3Eof =
+        AccessTools.FieldRefAccess<RDMP3Stream, bool>("eof");
+    private static readonly AccessTools.FieldRef<RDMP3Stream, int> mp3Times =
+        AccessTools.FieldRefAccess<RDMP3Stream, int>("timesBytesReturned");
+    private static readonly AccessTools.FieldRef<scrConductor, Coroutine> startMusic =
+        AccessTools.FieldRefAccess<scrConductor, Coroutine>("startMusicCoroutine");
+    private static readonly AccessTools.FieldRef<scrConductor, double> lastReported =
+        AccessTools.FieldRefAccess<scrConductor, double>("lastReportedPlayheadPosition");
+    private static readonly AccessTools.FieldRef<scrConductor, double> prevFrameTime =
+        AccessTools.FieldRefAccess<scrConductor, double>("previousFrameTime");
     private static Action<scrConductor> readSchedule;
-    private sealed class Buffer { public byte[] Bytes; }
-    private static readonly ConditionalWeakTable<RDMP3Stream, Buffer> buffers = new();
+    private sealed class StreamState
+    {
+        public readonly object Sync = new();
+        public byte[] Bytes;
+        public int Channels;
+        public bool Disposed;
+    }
+    private static readonly ConditionalWeakTable<RDMP3Stream, StreamState> streams = new();
+    private static bool inScrub;
+    private static scrConductor scrubConductor;
+    private static double scrubTargetTime = double.NaN;
 
     public void OnResetCaches()
     {
@@ -53,6 +79,9 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         indexed = null;
         localized.Clear();
         oldAuto = null;
+        inScrub = false;
+        scrubConductor = null;
+        scrubTargetTime = double.NaN;
         // The native audio clip may still be reading. Its weak key owns its buffer.
         warmed.RemoveWhere(static source => !source);
         if (Main.Context?.Registry.Applied.Count == 0)
@@ -82,15 +111,21 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         void Rewrite(Type type, string method, string name) =>
             harmony.Patch(AccessTools.DeclaredMethod(type, method), transpiler: Patch(name));
         Prefix(typeof(RDMP3Stream), "CreateMP3Stream", nameof(Prepare));
-        Rewrite(typeof(RDMP3Stream), "OnAudioRead", nameof(Read));
+        Prefix(typeof(RDMP3Stream), "OnAudioRead", nameof(ReadMp3));
+        Prefix(typeof(RDMP3Stream), "OnAudioSetPosition", nameof(SeekMp3));
+        Prefix(typeof(RDMP3Stream), "Unload", nameof(UnloadMp3));
         var conductor = typeof(scrConductor);
         readSchedule = (Action<scrConductor>)AccessTools.Method(typeof(AudioAndHitsoundOptModule), nameof(BindSchedule))
             .MakeGenericMethod(AccessTools.Field(conductor, "hitSoundsData").FieldType.GetGenericArguments()[0],
                 AccessTools.Field(conductor, "holdSoundsData").FieldType.GetGenericArguments()[0]).Invoke(null, null);
         harmony.Patch(AccessTools.DeclaredMethod(conductor, "PlayHitTimes"),
+            prefix: new HarmonyMethod(typeof(AudioAndHitsoundOptModule), nameof(FinishScrub)) { priority = Priority.First },
             transpiler: Patch(nameof(Schedule)), postfix: Patch(nameof(Publish)));
         harmony.Patch(AccessTools.DeclaredMethod(conductor, "Update"),
             transpiler: Patch(nameof(HitNames)), postfix: Patch(nameof(Drain)));
+        Prefix(conductor, "ScrubMusicToTime", nameof(ScrubMusic));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(scrController), "Scrub", new[] { typeof(int), typeof(bool) }),
+            prefix: Patch(nameof(BeginScrub)), finalizer: Patch(nameof(EndScrubAudio)));
         Prefix(typeof(AudioManager), "StopAllSounds", nameof(StopSounds));
         Prefix(conductor, "Rewind", nameof(Stop));
         Prefix(typeof(ffxPlaySound), "StartEffect", nameof(PlaySound));
@@ -99,7 +134,8 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
             new[] { typeof(List<scrFloor>), typeof(LevelData), typeof(scrLevelMaker), typeof(List<LevelEvent>) }),
             postfix: Patch(nameof(PrepareFloors)));
         Prefix(typeof(AudioManager), "FindOrLoadAudioClip", nameof(Clip));
-        Prefix(typeof(AudioManager), "FlushData", nameof(Flush));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(AudioManager), "FlushData"),
+            prefix: Patch(nameof(Flush)), postfix: Patch(nameof(Flushed)));
         Prefix(typeof(scrConductor), "StartMusicCo", nameof(Warm));
         Rewrite(typeof(scrCountdown), "Update", nameof(Countdown));
         Prefix(typeof(scrShowIfDebug), "Update", nameof(DebugText));
@@ -108,33 +144,106 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
 
     private static void Prepare(RDMP3Stream __instance)
     {
-        var buffer = buffers.GetOrCreateValue(__instance);
-        buffer.Bytes ??= new byte[65536];
+        var state = streams.GetOrCreateValue(__instance);
+        state.Bytes ??= new byte[65536];
+        var stream = mp3Stream(__instance);
+        if (stream != null) state.Channels = stream.ChannelCount;
     }
 
-    private static byte[] GetBuffer(int length, RDMP3Stream stream)
+    private static void CloseMp3Stream(RDMP3Stream instance)
     {
-        if (!buffers.TryGetValue(stream, out var buffer)) buffer = buffers.GetOrCreateValue(stream);
-        if (buffer.Bytes == null || buffer.Bytes.Length < length) buffer.Bytes = new byte[length];
-        return buffer.Bytes;
+        ref var stream = ref mp3Stream(instance);
+        if (stream == null) return;
+        var s = stream;
+        stream = null;
+        try { s.Flush(); } catch (Exception) { }
+        try { s.Close(); } catch (Exception) { }
+        try { s.Dispose(); } catch (Exception) { }
     }
 
-    private static IEnumerable<CodeInstruction> Read(IEnumerable<CodeInstruction> instructions)
+    // Stock RDMP3Stream races OnAudioRead with OnAudioSetPosition (no lock) and destroys samples on EOF, silencing subsequent restarts.
+    private static bool ReadMp3(RDMP3Stream __instance, float[] data)
     {
-        int replaced = 0;
-        foreach (var code in instructions)
+        if (data == null || data.Length == 0) return false;
+        var state = streams.GetOrCreateValue(__instance);
+        lock (state.Sync)
         {
-            if (code.opcode == OpCodes.Newarr && code.operand as Type == typeof(byte))
+            var samples = mp3Samples(__instance);
+            if (state.Disposed || samples == null)
             {
-                code.opcode = OpCodes.Ldarg_0;
-                code.operand = null;
-                yield return code;
-                yield return CodeInstruction.Call(typeof(AudioAndHitsoundOptModule), nameof(GetBuffer));
-                replaced++;
+                Array.Clear(data, 0, data.Length);
+                return false;
             }
-            else yield return code;
+            ref int position = ref mp3Position(__instance);
+            if (position < 0) position = 0;
+            int need = position + data.Length;
+            ref bool eof = ref mp3Eof(__instance);
+            if (!eof && samples.Count < need)
+            {
+                var stream = mp3Stream(__instance);
+                if (stream == null) eof = true;
+                else
+                {
+                    int bytes = data.Length * 2;
+                    var buf = state.Bytes;
+                    if (buf == null || buf.Length < bytes) state.Bytes = buf = new byte[bytes];
+                    while (samples.Count < need)
+                    {
+                        int read = stream.Read(buf, 0, bytes);
+                        mp3Times(__instance)++;
+                        int pairs = read & ~1;
+                        for (int i = 0; i < pairs; i += 2)
+                            samples.Add((short)((buf[i + 1] << 8) | buf[i]) * (1f / 32767f));
+                        if (read != bytes)
+                        {
+                            eof = true;
+                            CloseMp3Stream(__instance);
+                            break;
+                        }
+                    }
+                }
+            }
+            int available = samples.Count - position;
+            int copied = available > 0 ? Math.Min(data.Length, available) : 0;
+            for (int j = 0; j < copied; j++) data[j] = samples[position + j];
+            if (copied < data.Length) Array.Clear(data, copied, data.Length - copied);
+            position += copied;
         }
-        if (replaced != 1) throw new InvalidOperationException("Unexpected MP3 buffer allocation IL");
+        return false;
+    }
+
+    private static bool SeekMp3(RDMP3Stream __instance, int newPosition)
+    {
+        var state = streams.GetOrCreateValue(__instance);
+        lock (state.Sync)
+        {
+            int channels = state.Channels;
+            if (channels <= 0)
+            {
+                var stream = mp3Stream(__instance);
+                if (stream != null) channels = state.Channels = stream.ChannelCount;
+            }
+            if (channels <= 0) channels = 2;
+            mp3Position(__instance) = Math.Max(0, newPosition) * channels;
+        }
+        return false;
+    }
+
+    private static bool UnloadMp3(RDMP3Stream __instance)
+    {
+        var state = streams.GetOrCreateValue(__instance);
+        lock (state.Sync)
+        {
+            state.Disposed = true;
+            CloseMp3Stream(__instance);
+            ref var samples = ref mp3Samples(__instance);
+            if (samples != null)
+            {
+                samples.Clear();
+                samples = null;
+            }
+        }
+        return false;
     }
 
     internal static bool CanPreload() =>
@@ -309,7 +418,102 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
     }
 
     private static void StopSounds() => PotatoHitsoundPremixer.StopSounds();
-    private static void Stop() => PotatoHitsoundPremixer.Stop();
+    private static void Stop(scrConductor __instance)
+    {
+        PotatoHitsoundPremixer.Stop();
+        if (!__instance) return;
+        ref var routine = ref startMusic(__instance);
+        if (routine != null)
+        {
+            __instance.StopCoroutine(routine);
+            routine = null;
+        }
+        if (__instance.song && __instance.song.volume <= 0f &&
+            ADOBase.customLevel && ADOBase.customLevel.levelData != null && ADOBase.customLevel.levelData.volume > 0)
+            __instance.song.volume = ADOBase.customLevel.levelData.volume * 0.01f;
+    }
+
+    private static void BeginScrub(out bool __state)
+    {
+        __state = AudioListener.pause;
+        inScrub = true;
+        scrubConductor = null;
+        scrubTargetTime = double.NaN;
+    }
+
+    private static bool ScrubMusic(scrConductor __instance, double newTime)
+    {
+        if (!__instance) return false;
+        AudioManager.Instance?.StopAllSounds();
+        if (inScrub)
+        {
+            if (__instance.song) __instance.song.Stop();
+            scrubConductor = __instance;
+            scrubTargetTime = newTime;
+            float pitch = __instance.song && __instance.song.pitch > 0f ? __instance.song.pitch : 1f;
+            __instance.dspTimeSong = __instance.dspTime - newTime / pitch - __instance.addoffset / pitch + 0.10000000149011612;
+        }
+        else ScheduleScrubbedSong(__instance, newTime);
+        if (ADOBase.playerManager != null)
+            foreach (scrPlayer item in ADOBase.playerManager)
+                if (item) item.lastHit = newTime;
+        return false;
+    }
+
+    private static void FinishScrub(scrConductor __instance)
+    {
+        if (!ReferenceEquals(scrubConductor, __instance) || double.IsNaN(scrubTargetTime)) return;
+        double target = scrubTargetTime;
+        scrubConductor = null;
+        scrubTargetTime = double.NaN;
+        ScheduleScrubbedSong(__instance, target);
+    }
+
+    private static Exception EndScrubAudio(bool __state, Exception __exception)
+    {
+        if (!inScrub) return __exception;
+        inScrub = false;
+        AudioListener.pause = __state;
+        var c = scrubConductor;
+        double target = scrubTargetTime;
+        scrubConductor = null;
+        scrubTargetTime = double.NaN;
+        if (__exception == null && c && !double.IsNaN(target)) ScheduleScrubbedSong(c, target);
+        return __exception;
+    }
+
+    // Stop -> seek -> PlayScheduled after ScrubToTime and AudioListener unpause avoids FMOD SetScheduledStartTime drops and out-of-range seeks.
+    private static void ScheduleScrubbedSong(scrConductor c, double newTime)
+    {
+        const double lead = 0.10000000149011612;
+        double now = AudioSettings.dspTime;
+        c.dspTime = now;
+        lastReported(c) = now;
+        prevFrameTime(c) = Time.unscaledTimeAsDouble;
+        var song = c.song;
+        float pitch = song && song.pitch > 0f ? song.pitch : 1f;
+        if (song && song.clip)
+        {
+            double countdown = c.separateCountdownTime ? c.crotchetAtStart * (double)c.countdownTicks : 0.0;
+            double target = newTime + c.addoffset - countdown;
+            song.Stop();
+            if (target < 0.0)
+            {
+                song.time = 0f;
+                song.PlayScheduled(now + lead - target / pitch);
+            }
+            else
+            {
+                float seek = (float)target;
+                if (seek < song.clip.length)
+                {
+                    song.time = seek;
+                    song.PlayScheduled(now + lead);
+                }
+            }
+        }
+        c.dspTimeSong = now - newTime / pitch - c.addoffset / pitch + lead;
+    }
     private static void Drain(scrConductor __instance)
     {
         if (__instance.hasSongStarted && __instance.isGameWorld && ADOBase.controller &&
@@ -445,6 +649,7 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
 
     private static void Warm(scrConductor __instance)
     {
+        if (__instance && __instance.song) __instance.song.Stop();
         if (PotatoHitsoundPremixer.Enabled) return;
         if (!Gameplay || !__instance.isGameWorld || !GCS.d_hitsounds) return;
         var manager = AudioManager.Instance;
@@ -465,11 +670,34 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
     private static void Flush(AudioManager __instance)
     {
         PotatoHitsoundPremixer.DisposeAll();
-        // FlushData discards its queue. Only dispose inactive sources we created.
-        foreach (var source in __instance.reusableSources)
-            if (warmed.Remove(source) && source) UnityEngine.Object.Destroy(source.gameObject);
-        warmed.RemoveWhere(static source => !source);
+        // FlushData replaces reusableSources without destroying queued GameObjects, and drops external clips/MP3 streams.
+        if (__instance.reusableSources != null)
+            foreach (var source in __instance.reusableSources)
+                if (source) UnityEngine.Object.Destroy(source.gameObject);
+        warmed.Clear();
+        if (__instance.audioLib != null)
+        {
+            var playing = ADOBase.conductor && ADOBase.conductor.song ? ADOBase.conductor.song : null;
+            foreach (var pair in __instance.audioLib)
+            {
+                if (!pair.Key.EndsWith("*external", StringComparison.Ordinal) ||
+                    __instance.audioLibHandles != null && __instance.audioLibHandles.ContainsKey(pair.Key)) continue;
+                var clip = pair.Value;
+                if (!clip) continue;
+                if (playing && playing.clip == clip) { playing.Stop(); playing.clip = null; }
+                clip.UnloadAudioData();
+                UnityEngine.Object.Destroy(clip);
+            }
+        }
+        if (__instance.rdMP3Streams != null)
+            for (int i = 0; i < __instance.rdMP3Streams.Count; i++)
+                if (__instance.rdMP3Streams[i] is { } stream) UnloadMp3(stream);
+        if (__instance.musicTracks != null)
+            for (int i = __instance.musicTracks.Count - 1; i >= 0; i--)
+                if (!__instance.musicTracks[i].audioSource) __instance.musicTracks.RemoveAt(i);
     }
+
+    private static void Flushed(AudioManager __instance) => __instance.musicTracks?.Clear();
 
     private static string Number(ref int count) =>
         (uint)count < numbers.Length ? numbers[count] ??= count.ToString() : count.ToString();
