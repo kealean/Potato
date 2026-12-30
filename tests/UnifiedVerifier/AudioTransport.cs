@@ -62,6 +62,7 @@ static partial class Program
             return 1;
         };
         static readonly ShaderId Channels = _ => 2, Samples = _ => madeFrames, Frequency = _ => rate, Zero = _ => 0, Loaded = _ => 2;
+        static readonly SetClip ReadSamples = (_, _, _) => 1;
         static bool Create(int lengthSamples, ref AudioClip __result) { madeFrames = lengthSamples; __result = made; return false; }
 
         static void Clips()
@@ -98,6 +99,18 @@ static partial class Program
                     madeFrames == total / 2, "decoded clip");
                 for (int i = 0; i < total; i++) Require(written[i] == Pcm(i) * 1f / 32767f, "decoded sample " + i);
                 Console.WriteLine("MP3 clip filled in pieces, every sample as stock PASS");
+
+                foreach (string name in new[] { "loadType", "frequency", "loadState" })
+                    Program.mono_add_internal_call($"UnityEngine.AudioClip::get_{name}_Injected",
+                        name == "loadType" ? Zero : name == "frequency" ? Frequency : Loaded);
+                mono_add_internal_call("UnityEngine.AudioClip::GetData_Injected", ReadSamples);
+                foreach (int seconds in new[] { 5, 60 })
+                {
+                    madeFrames = seconds * rate;
+                    var pcm = new HitsoundClipBank(rate, true).Read(made);
+                    Require(pcm != null == (seconds == 5), $"clip of {seconds} s in the premixer bank");
+                }
+                Console.WriteLine("Long PlaySound clip stays with the game PASS");
             }
             finally { h.UnpatchAll(h.Id); written = null; made = null; }
         }
