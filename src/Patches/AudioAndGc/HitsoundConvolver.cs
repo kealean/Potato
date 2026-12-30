@@ -19,8 +19,9 @@ internal sealed class HitsoundTrain
 
     // Audio thread only.
     internal HitsoundSpectrum Spectrum;
-    internal float[][] Input;
-    internal bool[] Filled;
+    internal float[][] Input; // Null for a block without onsets.
+    internal float[][] Free;
+    internal int FreeCount;
     internal int Slot;
     internal int Cursor;
 
@@ -296,8 +297,10 @@ internal sealed unsafe class HitsoundConvolver
             int parts = train.Spectrum.Parts.Length;
             history = Math.Max(history, parts);
             train.Input = new float[parts][];
-            train.Filled = new bool[parts];
-            for (int i = 0; i < parts; i++) train.Input[i] = new float[fft.Size * 2];
+            // No more blocks than onsets can be filled at once. A long clip that plays once needs a single buffer.
+            train.Free = new float[Math.Min(parts, train.Onsets.Count)][];
+            train.FreeCount = train.Free.Length;
+            for (int i = 0; i < train.Free.Length; i++) train.Free[i] = new float[fft.Size * 2];
         }
         sum = new float[fft.Size * 2];
         tail = new float[this.block * 2];
@@ -392,7 +395,7 @@ internal sealed unsafe class HitsoundConvolver
             if (tailActive) { Array.Clear(tail, 0, tail.Length); tailActive = false; }
             foreach (var train in trains)
             {
-                Array.Clear(train.Filled, 0, train.Filled.Length);
+                for (int i = 0; i < train.Input.Length; i++) Release(train, i);
                 train.Slot = 0;
                 train.Cursor = train.Find(start - (long)train.Spectrum.Parts.Length * block);
             }
@@ -403,6 +406,14 @@ internal sealed unsafe class HitsoundConvolver
         Load(start, 0);
         Combine(output, offset, channels);
         next = start + block;
+    }
+
+    private static void Release(HitsoundTrain train, int slot)
+    {
+        ref var x = ref train.Input[slot];
+        if (x == null) return;
+        train.Free[train.FreeCount++] = x;
+        x = null;
     }
 
     private void Load(long start, int back)
@@ -425,8 +436,9 @@ internal sealed unsafe class HitsoundConvolver
             while (end < count && onsets[end].At < endFrame) end++;
             train.Cursor = end;
 
-            if (!(train.Filled[slot] = i < end)) continue;
-            var x = train.Input[slot];
+            Release(train, slot);
+            if (i == end) continue;
+            var x = train.Input[slot] = train.Free[--train.FreeCount];
             bool single = end - i == 1;
             if (single) fft.Impulse(x, (int)(onsets[i].At - start), onsets[i].Gain);
             else Array.Clear(x, 0, x.Length);
@@ -468,8 +480,9 @@ internal sealed unsafe class HitsoundConvolver
                 {
                     int s = baseSlot - p;
                     if (s < 0) s += len;
-                    if (!train.Filled[s]) continue;
-                    fixed (float* px = train.Input[s], ph = parts[p])
+                    var input = train.Input[s];
+                    if (input == null) continue;
+                    fixed (float* px = input, ph = parts[p])
                     {
                         if (!any)
                         {
