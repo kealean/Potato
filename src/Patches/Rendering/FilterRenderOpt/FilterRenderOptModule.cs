@@ -42,7 +42,7 @@ internal sealed class FilterRenderOptModule : IPotatoModule
     private static readonly Dictionary<string, int> ids = new(128);
     // The filters whose method is rewritten. A chart adds the others that it uses.
     private static readonly HashSet<Type> rewritten = new();
-    private static Harmony patcher;
+    private static HarmonyLib.Harmony patcher;
     private static ConditionalWeakTable<Material, Uniforms> cache = new();
     private static ConditionalWeakTable<MonoBehaviour, Uniforms> owners = new();
     internal static int generation;
