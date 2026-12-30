@@ -20,6 +20,7 @@ internal static class StockScriptOpt
         harmony.Patch(Method<scrFailBar>("DidFail", typeof(bool)), transpiler: Patch(nameof(DeathStates)));
         harmony.Patch(Method<scrController>("Update"), transpiler: Patch(nameof(Combos)));
         harmony.Patch(Method<scrPortalParticles>("Refresh"), prefix: Patch(nameof(Portal)));
+        harmony.Patch(Method<scrCamera>("Update"), transpiler: Patch(nameof(Turning)));
         if (RenderGuard.Exclusive(AccessTools.PropertyGetter(typeof(RDInput), nameof(RDInput.mouseScrollDelta))))
             harmony.Patch(Method<scnEditor>("Update"), transpiler: Patch(nameof(Scrolling)));
     }
@@ -35,6 +36,29 @@ internal static class StockScriptOpt
             if (op.Calls(stock)) op.operand = AccessTools.Method(typeof(StockScriptOpt), nameof(Combo));
             yield return op;
         }
+    }
+
+    private static IEnumerable<CodeInstruction> Turning(IEnumerable<CodeInstruction> instructions)
+    {
+        var code = new List<CodeInstruction>(instructions);
+        var angles = AccessTools.PropertyGetter(typeof(Transform), nameof(Transform.localEulerAngles));
+        int i = code.FindIndex(op => op.Calls(angles)) - 2;
+        if (i < 0 || !code[i + 6].Calls(angles) || !code[i + 9].LoadsField(AccessTools.Field(typeof(scrCamera), "rot")) ||
+            !code[i + 11].Calls(AccessTools.PropertySetter(typeof(Transform), nameof(Transform.localEulerAngles))))
+        {
+            Main.Warn("scrCamera.Update: unexpected rotation, using stock");
+            return code;
+        }
+        Replace(code, i, i + 12, code[i + 8].Clone(), code[i + 9].Clone(), CodeInstruction.Call(typeof(StockScriptOpt), nameof(Turn)));
+        return code;
+    }
+
+    // The stock method converts the rotation to angles twice.
+    private static void Turn(Transform camera, float angle)
+    {
+        var angles = camera.localEulerAngles;
+        angles.z = angle;
+        camera.localEulerAngles = angles;
     }
 
     private static scrPortalParticles portal;
