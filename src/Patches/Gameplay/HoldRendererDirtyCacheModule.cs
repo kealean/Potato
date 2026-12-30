@@ -20,6 +20,12 @@ public sealed class HoldRendererDirtyCacheModule : IPotatoModule
         AccessTools.FieldRefAccess<scrHoldRenderer, scrFloor>("tailFloor");
     private static readonly AccessTools.FieldRef<scrHoldRenderer, float> Extension =
         AccessTools.FieldRefAccess<scrHoldRenderer, float>("extendAlp");
+    private static readonly AccessTools.FieldRef<scrHoldRenderer, LineRenderer> EndCircle =
+        AccessTools.FieldRefAccess<scrHoldRenderer, LineRenderer>("endCircle");
+    private static readonly AccessTools.FieldRef<scrLevelMaker, List<GameObject>> HoldObjects =
+        AccessTools.FieldRefAccess<scrLevelMaker, List<GameObject>>("holdGOs");
+    private static readonly AccessTools.FieldRef<scrLevelMaker, Material> SharedHoldMat =
+        AccessTools.FieldRefAccess<scrLevelMaker, Material>("holdMaterial");
 
     private sealed class State
     {
@@ -92,7 +98,7 @@ public sealed class HoldRendererDirtyCacheModule : IPotatoModule
     {
         static HarmonyMethod Patch(string name) => new(typeof(HoldRendererDirtyCacheModule), name);
         harmony.Patch(Method<scrHoldRenderer>("Update"), transpiler: Patch(nameof(Frame)));
-        harmony.Patch(Method<scrLevelMaker>("DrawHolds", typeof(bool)), prefix: Patch(nameof(CheckTopology)));
+        harmony.Patch(Method<scrLevelMaker>("DrawHolds", typeof(bool)), prefix: Patch(nameof(BeforeDrawHolds)));
         harmony.Patch(Method<scrHoldRenderer>("CreateMesh"), prefix: Patch(nameof(Invalidate)), transpiler: Patch(nameof(Create)));
         harmony.Patch(Method<scrHoldRenderer>("UpdateMesh"), prefix: Patch(nameof(Geometry)));
         harmony.Patch(Method<scrHoldRenderer>("UpdateColor", typeof(Color), typeof(float)), transpiler: Patch(nameof(ColorBody)));
@@ -108,6 +114,37 @@ public sealed class HoldRendererDirtyCacheModule : IPotatoModule
     private static void CheckTopology() => topologySafe =
         RenderGuard.Exclusive(Method<scrHoldRenderer>("CreateMesh")) &&
         RenderGuard.Exclusive(Method<scrLevelMaker>("DrawHolds", typeof(bool)));
+
+    private static void BeforeDrawHolds(scrLevelMaker __instance)
+    {
+        CheckTopology();
+        if (!VirtualTileRuntime.Live && __instance)
+            ReleaseHolds(HoldObjects(__instance), SharedHoldMat(__instance));
+    }
+
+    internal static void ReleaseHolds(List<GameObject> holdGos, Material sharedHoldMat)
+    {
+        if (holdGos == null || holdGos.Count == 0) return;
+        for (int i = 0; i < holdGos.Count; i++)
+        {
+            var go = holdGos[i];
+            if (!go) continue;
+            var hold = go.GetComponent<scrHoldRenderer>();
+            if (!hold) continue;
+            if (hold.m_mesh) { UnityEngine.Object.Destroy(hold.m_mesh); hold.m_mesh = null; }
+            if (hold.m_meshRenderer && hold.m_meshRenderer.sharedMaterial is { } mat && mat && mat != sharedHoldMat)
+            {
+                hold.m_meshRenderer.sharedMaterial = null;
+                UnityEngine.Object.Destroy(mat);
+            }
+            var circle = EndCircle(hold);
+            if (circle && circle.sharedMaterial is { } lineMat && lineMat)
+            {
+                circle.sharedMaterial = null;
+                UnityEngine.Object.Destroy(lineMat);
+            }
+        }
+    }
 
     public sealed class Topology
     {

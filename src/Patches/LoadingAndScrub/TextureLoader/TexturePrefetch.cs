@@ -780,7 +780,12 @@ internal sealed class TexturePrefetch
     private static bool Decoded(Texture2D texture, byte[] bytes, string path, int maxSide)
     {
         bool loaded = texture.LoadImage(bytes);
-        if (!loaded || maxSide != -1 || string.IsNullOrEmpty(path)) return loaded;
+        if (!loaded)
+        {
+            UnityEngine.Object.Destroy(texture);
+            return false;
+        }
+        if (maxSide != -1 || string.IsNullOrEmpty(path)) return true;
         if (!(exact && (texture.width | texture.height) % 4 != 0) && Main.Settings.CompressTextures && SystemInfo.SupportsTextureFormat(TextureFormat.DXT5))
             TryPackStock(texture);
         if (current != null) CacheWriter.Add(texture, path, bytes.Length);
