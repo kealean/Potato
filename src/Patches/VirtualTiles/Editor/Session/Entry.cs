@@ -43,7 +43,7 @@ internal sealed partial class EditorSession
         internal string Picked;
     }
 
-    internal static void InstallGate(HarmonyLib.Harmony h, MethodInfo factory)
+    internal static void InstallGate(Harmony h, MethodInfo factory)
     {
         GateReady = false;
         h.Patch(factory, prefix: First(nameof(BeforeOpen)),
@@ -54,13 +54,11 @@ internal sealed partial class EditorSession
         h.Patch(AccessTools.DeclaredMethod(typeof(scnEditor), "CancelDownload", Type.EmptyTypes), prefix: First(nameof(CancelDownload)));
     }
 
-    private static readonly IEnumerator EmptyResult = Empty();
-
     private static bool BeforeOpen(scnEditor __instance, string __0, ref IEnumerator __result)
     {
         if (waiting == null && opening == null && (download == null || openingUrl) && (Current == null || Current.Stage == EditorStage.Editing) &&
             (GateReady || __0 != null && Current == null && !Runtime.Active && !Candidate(__0))) return true;
-        __result = EmptyResult;
+        __result = Empty();
         Report(__instance, new InvalidOperationException("Editor is busy or the open gate is unavailable"));
         return false;
     }
@@ -70,9 +68,9 @@ internal sealed partial class EditorSession
     private static void CaptureOpen(IEnumerator __result, out IEnumerator __state) => __state = __result;
 
     // Finalizers run after both ref and pass-through postfixes. Never advance a preloader on a virtual path.
-    private static void AfterOpen(scnEditor __instance, string __0, IEnumerator __state, ref IEnumerator __result)
+    private static void AfterOpen(scnEditor __instance, string __0, bool __runOriginal, IEnumerator __state, ref IEnumerator __result)
     {
-        if (__state == null || ReferenceEquals(__state, EmptyResult)) return;
+        if (!__runOriginal || __state == null) return;
         bool dialog = __0 == null;
         var work = dialog || Candidate(__0) ? __state : __result;
         if (work != null)

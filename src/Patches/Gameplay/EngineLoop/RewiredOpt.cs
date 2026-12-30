@@ -26,7 +26,7 @@ internal static class RewiredOpt
     internal static bool Skipping { get; private set; }
     private static bool Disabled => Potato.Main.Settings.DisableRewired;
 
-    internal static void Install(HarmonyLib.Harmony harmony)
+    internal static void Install(Harmony harmony)
     {
         Skipping = false;
         static HarmonyMethod Hook(string name) => new(typeof(RewiredOpt), name);

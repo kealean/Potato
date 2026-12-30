@@ -27,7 +27,7 @@ internal sealed partial class VirtualTileModule : IPotatoModule
     private static MethodInfo Target(Type type, string name, params Type[] args) =>
         AccessTools.DeclaredMethod(type, name, args.Length == 0 ? null : args) ?? throw new MissingMethodException(type.FullName, name);
 
-    internal static void InstallLoadGate(HarmonyLib.Harmony h)
+    internal static void InstallLoadGate(Harmony h)
     {
         installed = false;
         Reason = null;
@@ -35,7 +35,7 @@ internal sealed partial class VirtualTileModule : IPotatoModule
         // Keep this guard even if another required patch fails and the registry rolls the module back.
         h.Patch(Target(typeof(scnGame), "LoadLevel", loadArgs), transpiler: Hook(nameof(LoadCall)));
         var play = Target(typeof(scnGame), "LoadAndPlayLevel", typeof(string));
-        originalPlay ??= HarmonyLib.Harmony.ReversePatch(play, Hook(nameof(OriginalPlay)));
+        originalPlay ??= Harmony.ReversePatch(play, Hook(nameof(OriginalPlay)));
         h.Patch(play, prefix: First(nameof(LoadAndPlay)), finalizer: Hook(nameof(EndLoad)));
         var editor = Target(typeof(scnEditor), "OpenLevelCo", typeof(string));
         EditorSession.InstallGate(h, editor);
@@ -59,7 +59,7 @@ internal sealed partial class VirtualTileModule : IPotatoModule
         foreach (var reader in readers) h.Patch(reader, transpiler: Hook(nameof(Metadata)));
     }
 
-    public void Apply(HarmonyLib.Harmony h, PotatoContext ctx)
+    public void Apply(Harmony h, PotatoContext ctx)
     {
         var game = typeof(scnGame);
         var maker = typeof(scrLevelMaker);

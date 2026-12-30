@@ -1,15 +1,9 @@
 using System.Xml.Serialization;
-#if UMM
 using UnityModManagerNet;
-#endif
 
 namespace Potato;
 
-#if UMM
 public sealed class PotatoSettings : UnityModManager.ModSettings
-#else
-public sealed class PotatoSettings
-#endif
 {
     // Loading & Scrub
     [XmlIgnore]
@@ -91,23 +85,5 @@ public sealed class PotatoSettings
     public bool RecordHitchTiles = true;
     public bool EnableTelemetryOverlay = false;
 
-#if UMM
     public override void Save(UnityModManager.ModEntry entry) => Save(this, entry);
-#else
-    internal static string Directory = "UserData/Potato";
-
-    private static string FilePath => System.IO.Path.Combine(Directory, "Settings.xml");
-
-    internal static PotatoSettings Load()
-    {
-        try
-        {
-            if (System.IO.File.Exists(FilePath))
-                using (var stream = System.IO.File.OpenRead(FilePath))
-                    return (PotatoSettings)new XmlSerializer(typeof(PotatoSettings)).Deserialize(stream) ?? new PotatoSettings();
-        }
-        catch (System.Exception ex) { Main.Warn($"Settings load failed: {ex.Message}"); }
-        return new PotatoSettings();
-    }
-#endif
 }

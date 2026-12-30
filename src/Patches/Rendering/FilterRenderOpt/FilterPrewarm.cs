@@ -31,7 +31,7 @@ internal static class FilterPrewarm
     private static readonly AccessTools.FieldRef<ffxSetFilterAdvancedPlus, Dictionary<GameObject, MonoBehaviour>> components =
         AccessTools.FieldRefAccess<ffxSetFilterAdvancedPlus, Dictionary<GameObject, MonoBehaviour>>("filterMonoBehaviours");
 
-    internal static void Apply(HarmonyLib.Harmony harmony) =>
+    internal static void Apply(Harmony harmony) =>
         harmony.Patch(AccessTools.DeclaredMethod(typeof(scnGame), "PrepVfx",
                 new[] { typeof(List<scrFloor>), typeof(int), typeof(List<LevelEvent>), typeof(bool) }),
             postfix: new HarmonyMethod(typeof(FilterPrewarm), nameof(Run)));

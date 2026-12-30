@@ -24,7 +24,7 @@ public sealed partial class EditorSnapshotAndBatchModule : IPotatoModule
     private static NumberFormatInfo format;
     public void OnResetCaches() { keys.Clear(); format = null; }
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         HarmonyMethod Hook(string name) => new(typeof(EditorSnapshotAndBatchModule), name);
         harmony.Patch(AccessTools.DeclaredMethod(typeof(scnEditor), "SaveState", new[] { typeof(bool), typeof(bool) }),
@@ -587,7 +587,7 @@ public sealed partial class EditorSnapshotAndBatchModule : IPotatoModule
     }
 
     private static bool Observed(Type type, string method) =>
-        HarmonyLib.Harmony.GetPatchInfo(AccessTools.DeclaredMethod(type, method))?.Owners.Count > 0;
+        Harmony.GetPatchInfo(AccessTools.DeclaredMethod(type, method))?.Owners.Count > 0;
 
     private static bool Valid(LevelEvent e) => e?.info != null && e.GetData() != null && e.disabled != null &&
         GCS.levelEventTypeString != null && GCS.levelEventTypeString.ContainsKey(e.eventType);
@@ -654,7 +654,7 @@ public sealed partial class EditorSnapshotAndBatchModule : IPotatoModule
     private sealed class Owned
     {
         private static readonly Dictionary<MethodBase, byte[]> records = AccessTools.Field(
-            typeof(HarmonyLib.Harmony).Assembly.GetType("HarmonyLib.HarmonySharedState"), "state")?.GetValue(null) as Dictionary<MethodBase, byte[]>;
+            typeof(Harmony).Assembly.GetType("HarmonyLib.HarmonySharedState"), "state")?.GetValue(null) as Dictionary<MethodBase, byte[]>;
         internal readonly MethodInfo Method;
         private byte[] record;
         private bool known, exclusive;

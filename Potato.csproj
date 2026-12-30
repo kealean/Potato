@@ -1,17 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <InfoText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/src/Core/Info.cs'))</InfoText>
-    <InfoName>$([System.Text.RegularExpressions.Regex]::Match($(InfoText), 'Name\s*=\s*"([^"]+)"').Groups[1].Value)</InfoName>
-    <InfoVersion>$([System.Text.RegularExpressions.Regex]::Match($(InfoText), 'Version\s*=\s*"([^"]+)"').Groups[1].Value)</InfoVersion>
-    <InfoAuthor>$([System.Text.RegularExpressions.Regex]::Match($(InfoText), 'Author\s*=\s*"([^"]+)"').Groups[1].Value)</InfoAuthor>
-    <Version>$(InfoVersion)</Version>
+    <Version>0.1.0.0</Version>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Configurations>Debug;Release;Debug_ML;Release_ML</Configurations>
     <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
     <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
     <NoStdLib>true</NoStdLib>
+    <DebugType>none</DebugType>
     <GameDir Condition="'$(GameDir)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and Exists('C:/Program Files (x86)/Steam/steamapps/common/A Dance of Fire and Ice')">C:/Program Files (x86)/Steam/steamapps/common/A Dance of Fire and Ice</GameDir>
     <GameDir Condition="'$(GameDir)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and Exists('D:/SteamLibrary/steamapps/common/A Dance of Fire and Ice')">D:/SteamLibrary/steamapps/common/A Dance of Fire and Ice</GameDir>
     <GameDir Condition="'$(GameDir)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and Exists('E:/SteamLibrary/steamapps/common/A Dance of Fire and Ice')">E:/SteamLibrary/steamapps/common/A Dance of Fire and Ice</GameDir>
@@ -27,24 +23,6 @@
     <FrameworkPathOverride>$(Managed)</FrameworkPathOverride>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
-  <PropertyGroup Condition="$(Configuration.Contains('Debug'))">
-    <Optimize>false</Optimize>
-    <DebugSymbols>true</DebugSymbols>
-    <DebugType>embedded</DebugType>
-    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="$(Configuration.Contains('Release'))">
-    <Optimize>true</Optimize>
-    <DebugSymbols>false</DebugSymbols>
-    <DebugType>none</DebugType>
-    <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="$(Configuration.Contains('ML'))">
-    <DefineConstants>$(DefineConstants);ML</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)' == 'Debug' or '$(Configuration)' == 'Release'">
-    <DefineConstants>$(DefineConstants);UMM</DefineConstants>
-  </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="UnifiedVerifier" />
     <InternalsVisibleTo Include="PotatoBenchmarks" />
@@ -52,23 +30,10 @@
     <Reference Include="$(Managed)/mscorlib.dll;$(Managed)/System.dll;$(Managed)/System.Core.dll;$(Managed)/System.Xml.dll;$(Managed)/netstandard.dll" Private="false" />
     <Reference Include="$(Managed)/UnityEngine*.dll;$(Managed)/Unity.TextMeshPro.dll;$(Managed)/Unity.Addressables.dll;$(Managed)/Unity.ResourceManager.dll" Private="false" />
     <Reference Include="$(Managed)/Assembly-CSharp.dll;$(Managed)/Assembly-CSharp-firstpass.dll;$(Managed)/RDTools.dll;$(Managed)/DOTween.dll;$(Managed)/SkyHook.Unity.dll;$(Managed)/Rewired_Core.dll" Private="false" />
+    <Reference Include="$(UMM)/UnityModManager.dll;$(UMM)/0Harmony.dll" Private="false" />
   </ItemGroup>
-  <ItemGroup Condition="'$(Configuration)' == 'Debug' or '$(Configuration)' == 'Release'">
-    <Reference Include="UnityModManager"><HintPath>$(UMM)/UnityModManager.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="0Harmony"><HintPath>$(UMM)/0Harmony.dll</HintPath><Private>false</Private></Reference>
-  </ItemGroup>
-  <ItemGroup Condition="$(Configuration.Contains('ML'))">
-    <Reference Include="MelonLoader"><HintPath>$(GameDir)/MelonLoader/net35/MelonLoader.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="0Harmony"><HintPath>$(GameDir)/MelonLoader/net35/0Harmony.dll</HintPath><Private>false</Private></Reference>
-  </ItemGroup>
-  <Target Name="SyncInfoJson" BeforeTargets="PrepareForBuild">
-    <PropertyGroup>
-      <InfoJson>{&#x0A;  &quot;Id&quot;: &quot;$(InfoName)&quot;,&#x0A;  &quot;DisplayName&quot;: &quot;$(InfoName)&quot;,&#x0A;  &quot;Author&quot;: &quot;$(InfoAuthor)&quot;,&#x0A;  &quot;Version&quot;: &quot;$(InfoVersion)&quot;,&#x0A;  &quot;ManagerVersion&quot;: &quot;0.22.14.0&quot;,&#x0A;  &quot;AssemblyName&quot;: &quot;$(AssemblyName).dll&quot;,&#x0A;  &quot;EntryMethod&quot;: &quot;Potato.Main.Load&quot;&#x0A;}</InfoJson>
-    </PropertyGroup>
-    <WriteLinesToFile File="$(MSBuildProjectDirectory)/Info.json" Lines="$(InfoJson)" Overwrite="true" WriteOnlyWhenDifferent="true" />
-  </Target>
-  <!-- UMM: one zip for Windows, macOS and Linux, unpacked into Mods/. The native libraries go in if native/build.sh made them before. -->
-  <Target Name="PackageUMM" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+  <!-- One zip for Windows, macOS and Linux. The native libraries go in if native/build.sh made them before. -->
+  <Target Name="Package" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
     <PropertyGroup>
       <PackageFolder>$(IntermediateOutputPath)package/</PackageFolder>
     </PropertyGroup>
@@ -78,19 +43,6 @@
     </ItemGroup>
     <RemoveDir Directories="$(PackageFolder)" />
     <Copy SourceFiles="@(PackageFile)" DestinationFolder="$(PackageFolder)Potato" />
-    <ZipDirectory SourceDirectory="$(PackageFolder)" DestinationFile="bin/$(Configuration)/Potato.zip" Overwrite="true" />
-  </Target>
-  <!-- ML: unpacked over the game root, so the DLL lands in Mods/. The native libraries go beside the settings, because MelonLoader reads every DLL in Mods/ as a mod. -->
-  <Target Name="PackageML" AfterTargets="Build" Condition="'$(Configuration)' == 'Release_ML'">
-    <PropertyGroup>
-      <PackageFolder>$(IntermediateOutputPath)ml-package/</PackageFolder>
-    </PropertyGroup>
-    <ItemGroup>
-      <NativeFile Include="native/bin/PotatoNative*.dll;native/bin/PotatoNative*.so;native/bin/PotatoNative*.dylib" />
-    </ItemGroup>
-    <RemoveDir Directories="$(PackageFolder)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PackageFolder)Mods" />
-    <Copy SourceFiles="@(NativeFile)" DestinationFolder="$(PackageFolder)UserData/Potato" />
-    <ZipDirectory SourceDirectory="$(PackageFolder)" DestinationFile="bin/$(Configuration)/Potato.zip" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(PackageFolder)" DestinationFile="bin/Release/Potato.zip" Overwrite="true" />
   </Target>
 </Project>

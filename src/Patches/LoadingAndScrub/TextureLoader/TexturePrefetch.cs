@@ -303,7 +303,7 @@ internal sealed class TexturePrefetch
     // Another mod that rewrites the loader or the file reader must see every request.
     private static bool Replaceable()
     {
-        var info = HarmonyLib.Harmony.GetPatchInfo(loadTexture);
+        var info = Harmony.GetPatchInfo(loadTexture);
         if (info != null)
             foreach (var patch in info.Transpilers)
                 if (patch.owner != PatchRegistry.HarmonyId) return false;

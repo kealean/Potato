@@ -42,13 +42,13 @@ internal sealed class FilterRenderOptModule : IPotatoModule
     private static readonly Dictionary<string, int> ids = new(128);
     // The filters whose method is rewritten. A chart adds the others that it uses.
     private static readonly HashSet<Type> rewritten = new();
-    private static HarmonyLib.Harmony patcher;
+    private static Harmony patcher;
     private static ConditionalWeakTable<Material, Uniforms> cache = new();
     private static ConditionalWeakTable<MonoBehaviour, Uniforms> owners = new();
     internal static int generation;
     internal static bool Installed { get; private set; }
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         var render = new HarmonyMethod(typeof(FilterRenderOptModule), nameof(Rewrite));
         foreach (var effect in effects) harmony.Patch(FilterGpuPassModule.Render(effect), transpiler: render);

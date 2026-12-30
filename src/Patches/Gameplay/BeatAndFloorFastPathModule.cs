@@ -59,7 +59,7 @@ public sealed class BeatAndFloorFastPathModule : IPotatoModule
         PhysicalBurst.Reset();
     }
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         static HarmonyMethod Patch(string name) => new(typeof(BeatAndFloorFastPathModule), name);
         var seed = Patch(nameof(Seed));
@@ -135,7 +135,7 @@ public sealed class BeatAndFloorFastPathModule : IPotatoModule
     private static bool ParentageSafe()
     {
         // Landing observers still receive postfixes.
-        var landing = HarmonyLib.Harmony.GetPatchInfo(Method<scrPlanet>("MoveToNextFloor", typeof(scrFloor), typeof(float)));
+        var landing = Harmony.GetPatchInfo(Method<scrPlanet>("MoveToNextFloor", typeof(scrFloor), typeof(float)));
         if (landing == null) return false;
         foreach (var patch in landing.Prefixes)
             if (patch.owner != PatchRegistry.HarmonyId) return false;

@@ -24,10 +24,10 @@ public static class LevelLifecycle
         loading = __instance;
         LoadNumber++;
     }
-    private static void EndGame()
+    private static void EndGame(bool __runOriginal)
     {
         loading = null;
-        if (MainThread && Main.Settings.VirtualTileMode == VirtualTileMode.Off &&
+        if (__runOriginal && MainThread && Main.Settings.VirtualTileMode == VirtualTileMode.Off &&
             ADOBase.isCLSLevel && !ADOBase.isBundleLevel) Main.Log("VirtualTiles: declined (mode Off)");
     }
 
@@ -46,7 +46,7 @@ public static class LevelLifecycle
         if (Main.Settings.GcAndResourceSweepOpt) GcStutterManagerModule.CheckOwners();
     }
 
-    internal static void Apply(HarmonyLib.Harmony harmony)
+    internal static void Apply(Harmony harmony)
     {
         mainThread = Environment.CurrentManagedThreadId;
         VirtualTileModule.InstallLoadGate(harmony);

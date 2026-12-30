@@ -37,7 +37,7 @@ internal static class VirtualModCompat
         RefreshHooks();
         Observed = false;
         if (Main.Settings.VirtualTileMode == VirtualTileMode.Off) return;
-        foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods())
+        foreach (var method in Harmony.GetAllPatchedMethods())
         {
             if (method.Name is not ("MoveToNextFloor" or "SwitchChosen" or "OttoHoldHit" or "Hit"
                 or "LightUp" or "SetToRandomColor" or "AddHit" or "CalculatePercentAcc")) continue;
@@ -49,7 +49,7 @@ internal static class VirtualModCompat
         foreach (var target in new[] { LevelLifecycle.Prepare, AccessTools.DeclaredMethod(typeof(scrController), "Start_Rewind"),
             AccessTools.DeclaredMethod(typeof(scrController), "WaitForStartCo") })
         {
-            var info = HarmonyLib.Harmony.GetPatchInfo(target);
+            var info = Harmony.GetPatchInfo(target);
             if (info == null) continue;
             foreach (var hook in info.Prefixes.Concat(info.Postfixes))
                 if (hook.owner != PatchRegistry.HarmonyId) AdaptLoops(hook.PatchMethod, 3);
@@ -167,7 +167,7 @@ internal static class QuartzHooks
     // True when every foreign hook on the method is an audited Quartz hook.
     internal static bool Known(MethodBase target)
     {
-        var info = target == null ? null : HarmonyLib.Harmony.GetPatchInfo(target);
+        var info = target == null ? null : Harmony.GetPatchInfo(target);
         if (info == null) return target != null;
         // No short circuit: recognised hooks must register even after an unknown one.
         bool known = Known(target, "Prefix", info.Prefixes);

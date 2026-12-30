@@ -93,7 +93,7 @@ public sealed class FastJsonAndDecodeModule : IPotatoModule
     public bool IsEnabled(PotatoSettings settings) => settings.FastJsonAndDecode;
     public void OnResetCaches() => Invalidate();
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         HarmonyMethod Hook(string name) => new(typeof(FastJsonAndDecodeModule), name);
         bool cacheEnums = ctx.Settings.CachePropertyEnums;

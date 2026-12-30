@@ -59,7 +59,7 @@ public sealed class GcStutterManagerModule : IPotatoModule
     private static bool HasForeignGc()
     {
         bool collector = false, scene = false;
-        foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods())
+        foreach (var method in Harmony.GetAllPatchedMethods())
         {
             bool direct = method.DeclaringType == typeof(GarbageCollector) || method.DeclaringType == typeof(GC);
             if (!direct && !(method.DeclaringType == typeof(scnGame) && method.Name is "LoadLevel" or "Update") ||
@@ -83,7 +83,7 @@ public sealed class GcStutterManagerModule : IPotatoModule
         }
     }
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         HarmonyMethod Patch(string name) => new(typeof(GcStutterManagerModule), name);
         void Prefix(Type type, string target, string name) =>

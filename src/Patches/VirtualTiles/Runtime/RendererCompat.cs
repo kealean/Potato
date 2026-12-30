@@ -23,7 +23,7 @@ public sealed partial class PatchRegistry
                     null, new[] { typeof(string) }, null);
                 if (scan == null || !scan.ReturnType.IsGenericType ||
                     scan.ReturnType.GetGenericTypeDefinition() != typeof(List<>) ||
-                    HarmonyLib.Harmony.GetPatchInfo(scan)?.Owners.Contains(HarmonyId) == true) return;
+                    Harmony.GetPatchInfo(scan)?.Owners.Contains(HarmonyId) == true) return;
                 var prefix = AccessTools.DeclaredMethod(typeof(PatchRegistry), nameof(ScanFreeRoam))
                     .MakeGenericMethod(scan.ReturnType);
                 harmony.Patch(scan, prefix: new HarmonyMethod(prefix));

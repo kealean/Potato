@@ -39,7 +39,7 @@ public sealed class ClsAndScalingOptModule : IPotatoModule
         indices = new();
     }
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         HarmonyMethod Hook(string name) => new(typeof(ClsAndScalingOptModule), name);
         harmony.Patch(AccessTools.DeclaredMethod(typeof(scnCLS), "CreateFloors"), transpiler: Hook(nameof(Membership)));

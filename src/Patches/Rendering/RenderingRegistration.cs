@@ -51,7 +51,7 @@ internal static class RenderGuard
     internal static bool Exclusive(MethodBase target)
     {
         if (target == null) return false;
-        var info = HarmonyLib.Harmony.GetPatchInfo(target);
+        var info = Harmony.GetPatchInfo(target);
         if (info != null)
             foreach (string owner in info.Owners)
                 if (owner != PatchRegistry.HarmonyId) return false;
@@ -62,7 +62,7 @@ internal static class RenderGuard
     internal static bool Private(MethodBase target)
     {
         if (target == null) return false;
-        if (HarmonyLib.Harmony.GetPatchInfo(target) is not { } hooks) return true;
+        if (Harmony.GetPatchInfo(target) is not { } hooks) return true;
         foreach (var hook in hooks.Transpilers) if (hook.owner != PatchRegistry.HarmonyId) return false;
         foreach (var hook in hooks.Finalizers) if (hook.owner != PatchRegistry.HarmonyId) return false;
         return Around(hooks.Prefixes) && Around(hooks.Postfixes);
@@ -91,10 +91,10 @@ internal static class RenderGuard
         foreach (var target in watched) compatible &= Exclusive(target);
     }
 
-    internal static void Install(HarmonyLib.Harmony harmony)
+    internal static void Install(Harmony harmony)
     {
         var start = AccessTools.DeclaredMethod(typeof(scrCamera), "Start", Type.EmptyTypes);
-        var hooks = HarmonyLib.Harmony.GetPatchInfo(start);
+        var hooks = Harmony.GetPatchInfo(start);
         if (hooks != null)
             foreach (var hook in hooks.Postfixes)
                 if (hook.PatchMethod.DeclaringType == typeof(RenderGuard)) return;

@@ -42,7 +42,7 @@ internal static class IdleScripts
         typeof(scrOnSpecificBeat), typeof(scrPortalUpperPart)
     };
 
-    internal static void Install(HarmonyLib.Harmony harmony)
+    internal static void Install(Harmony harmony)
     {
         harmony.Patch(AccessTools.PropertySetter(typeof(PlanetSprite), nameof(PlanetSprite.visible)),
             postfix: new HarmonyMethod(typeof(IdleScripts), nameof(Shown)));

@@ -181,7 +181,7 @@ public sealed class InputAndPlayerZeroAllocModule : IPotatoModule
         RefreshInputGuards();
     }
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         DownKeysExpiryHelper.Prepare();
         static HarmonyMethod Patch(string name) => new(typeof(InputAndPlayerZeroAllocModule), name);
@@ -515,7 +515,7 @@ public sealed class InputAndPlayerZeroAllocModule : IPotatoModule
             ctor.DeclaringType.DeclaringType == typeof(scrPlayer));
         int any = c.FindIndex(i => i.operand is MethodInfo m && m.Name == "Any");
         Require(start >= 0 && any > start && c[start+3].LoadsField(AccessTools.Field(typeof(AnyKeyCode), "value")) &&
-                c[any-4].IsLdloc() && (c[any+1].opcode == OpCodes.Brtrue_S || c[any+1].opcode == OpCodes.Brtrue), "async hold");
+                c[any-4].IsLdloc() && c[any+1].opcode == OpCodes.Brtrue_S, "async hold");
         Replace(c, start, any+1, c[any-4].Clone(), c[start+2].Clone(), Call<InputAndPlayerZeroAllocModule>(nameof(StillHeld)));
         int read = c.FindIndex(i => i.Calls(HeldKeys));
         Require(read > 0, "held keys");

@@ -67,7 +67,7 @@ public sealed class DecorationBuildQuadFixModule : IPotatoModule
         borderScratch.Clear();
     }
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         HarmonyMethod Hook(string name) => new(typeof(DecorationBuildQuadFixModule), name);
         var manager = typeof(scrDecorationManager);
@@ -107,7 +107,7 @@ public sealed class DecorationBuildQuadFixModule : IPotatoModule
     {
         Invalidate();
         suspended = ++bulkDepth != 1 || createDepth != 0 ||
-            HarmonyLib.Harmony.GetPatchInfo(AccessTools.Method(typeof(scrDecorationManager), "ForceUpdateAlphaMaskCache"))?.Owners.Count > 0;
+            Harmony.GetPatchInfo(AccessTools.Method(typeof(scrDecorationManager), "ForceUpdateAlphaMaskCache"))?.Owners.Count > 0;
     }
 
     private static void EndBulk() { bulkDepth--; Invalidate(); }

@@ -85,21 +85,20 @@ xychart-beta
 
 ## Build & Install
 
-Install the .NET SDK and the mod loader you use (MelonLoader or Unity Mod Manager for ADOFAI). From the repository root, run:
+Install the .NET SDK and Unity Mod Manager for ADOFAI. From the repository root, run:
 
 ```sh
-dotnet build Potato.csproj -c Release_ML   # MelonLoader
-dotnet build Potato.csproj -c Release      # Unity Mod Manager
+dotnet build Potato.csproj -c Release
 ```
 
-`Release_ML` makes `bin/Release_ML/Potato.zip`, which unpacks over the game directory (`Mods/Potato.dll`). `Release` makes `bin/Release/Potato.zip`, which unpacks into `Mods/` under the game directory. The same zips are for Windows, macOS and Linux, and any of them can build them. Debug builds are `Debug_ML` and `Debug`. MelonLoader builds have no settings GUI; their settings load from `UserData/Potato/Settings.xml` if present. The mod name, version and author live in `src/Core/Info.cs`; builds update the assembly version and `Info.json` from it.
+This makes `bin/Release/Potato.zip`. The same zip is for Windows, macOS and Linux, and any of them can build it.
 
 > [!TIP]
 > The build reads game and mod manager assemblies from the default Steam installation. For another location, append `-p:GameDir="/path/to/game"` to the command. On macOS, use the folder that contains `ADanceOfFireAndIce.app`, not the app itself.
 
 1. Close the game.
-2. Unpack `Potato.zip` as described above.
-3. Launch the game (MelonLoader) or enable **Potato** in Unity Mod Manager (UMM).
+2. Unpack `Potato.zip` into `Mods/` under the game directory.
+3. Launch the game and enable **Potato** in Unity Mod Manager.
 
 The native libraries (`PotatoNative.dll`, `.so` and `.dylib`) are optional and make image decoding faster. Without them the decoders in `Potato.dll` or system libraries work. To put them into the zip, install [zig](https://ziglang.org) 0.17, which builds them for all systems on any system, and run this before the build:
 

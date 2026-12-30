@@ -98,7 +98,7 @@ internal static class FilterFusion
     private static bool tested;
     internal static bool Ready { get; private set; }
 
-    internal static void Apply(HarmonyLib.Harmony harmony, IEnumerable<Type> effects)
+    internal static void Apply(Harmony harmony, IEnumerable<Type> effects)
     {
         hooked.Clear();
         types.Clear();
@@ -234,7 +234,7 @@ internal static class FilterFusion
 
     private static bool HasPotatoSkippingPrefix(MethodBase method)
     {
-        if (HarmonyLib.Harmony.GetPatchInfo(method) is not { } info) return false;
+        if (Harmony.GetPatchInfo(method) is not { } info) return false;
         foreach (var p in info.Prefixes)
             if (p.owner == PatchRegistry.HarmonyId && p.PatchMethod.ReturnType == typeof(bool)) return true;
         return false;

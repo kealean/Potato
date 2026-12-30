@@ -5,9 +5,7 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-#if UMM
 using UnityModManagerNet;
-#endif
 using static Potato.GameplayIL;
 
 namespace Potato;
@@ -27,26 +25,17 @@ internal static class IdleUi
     private static float nextHover;
     private static Vector3 pointer;
 
-#if UMM
     private static UnityModManager.UI manager;
-    private static bool managerLayout;
+    private static scnEditor editor;
+    private static AsyncInputManager input;
+    private static bool managerLayout, editorLayout, inputLayout;
     private static readonly System.Reflection.FieldInfo Popups = AccessTools.Field(typeof(UnityModManager.UI), "mPopupList");
     private static readonly System.Reflection.FieldInfo Windows =
         AccessTools.Field(AccessTools.TypeByName("UnityModManagerNet.UnityModManager+UI+Window_GUI") ??
             AccessTools.TypeByName("UnityModManagerNet.UnityModManager+Window_GUI"), "mList");
     private static IList popups, windows;
-#endif
-    private static scnEditor editor;
-    private static AsyncInputManager input;
-    private static bool editorLayout, inputLayout;
 
-    // MelonLoader draws every mod through one component, which stays even if none of them draws.
-    private static MonoBehaviour melons;
-    private static bool melonLayout, melonsDraw;
-    private static object melonEvent, melonActions;
-    private static AccessTools.FieldRef<object, Array> actions;
-
-    internal static void Install(HarmonyLib.Harmony harmony)
+    internal static void Install(Harmony harmony)
     {
         static HarmonyMethod Hook(string name) => new(typeof(IdleUi), name);
         harmony.Patch(Method<EventSystem>("Update"), prefix: Hook(nameof(Pointer)));
@@ -67,58 +56,10 @@ internal static class IdleUi
         // The only OnGUI body of these two is a debug label at a fixed position.
         input = RenderGuard.Exclusive(Method<AsyncInputManager>("OnGUI")) ? UnityEngine.Object.FindAnyObjectByType<AsyncInputManager>(FindObjectsInactive.Include) : null;
         editor = ADOBase.isLevelEditor && RenderGuard.Exclusive(Method<scnEditor>("OnGUI")) ? ADOBase.editor : null;
-        FindMelons();
-#if UMM
         manager = UnityModManager.UI.Instance;
         popups = manager && Popups != null ? Popups.GetValue(Popups.IsStatic ? null : manager) as IList : null;
         windows = Windows is { IsStatic: true } ? Windows.GetValue(null) as IList : null;
         if (popups == null || windows == null || !RenderGuard.Exclusive(Method<UnityModManager.UI>("OnGUI"))) manager = null;
-#endif
-    }
-
-    private static void FindMelons()
-    {
-        melons = null;
-        System.Reflection.FieldInfo component = null, gui = null;
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            string name = assembly.GetName().Name;
-            if (name == "MelonLoader") gui = assembly.GetType("MelonLoader.MelonEvents")?.GetField("OnGUI");
-            if (name is "MelonLoader" or "Mono" && (assembly.GetType("MelonLoader.Host") ?? assembly.GetType("MelonLoader.Support.Main")) is { } owner)
-                component = AccessTools.DeclaredField(owner, "component") ?? component;
-        }
-        if (gui is not { IsStatic: true } || component is not { IsStatic: true } || component.GetValue(null) is not MonoBehaviour host || !host ||
-            host.GetType().FullName is not ("MelonLoader.HostComponent" or "MelonLoader.Support.SM_Component") ||
-            !RenderGuard.Exclusive(AccessTools.DeclaredMethod(host.GetType(), "OnGUI"))) return;
-        var list = Array.Find(new[] { "cachedActions", "cachedActionsArray" }, x => AccessTools.Field(gui.FieldType, x) != null);
-        if (list == null) return;
-        actions ??= AccessTools.FieldRefAccess<object, Array>(AccessTools.Field(gui.FieldType, list));
-        melonEvent = gui.GetValue(null);
-        melonActions = null;
-        melons = host;
-    }
-
-    // The list is replaced as a whole whenever a mod joins or leaves.
-    private static bool MelonsDraw()
-    {
-        var now = actions(melonEvent);
-        if (ReferenceEquals(now, melonActions)) return melonsDraw;
-        melonActions = now;
-        melonsDraw = true;
-        foreach (var item in now)
-            if (AccessTools.Field(item.GetType(), "del")?.GetValue(item) is not Delegate { Target: { } melon } draw || !Empty(draw.Method) ||
-                !Empty(AccessTools.Method(melon.GetType(), "OnGUI", Type.EmptyTypes))) return true;
-        return melonsDraw = false;
-    }
-
-    // MelonLoader also lists the mods that leave its own empty method as it is.
-    private static bool Empty(System.Reflection.MethodInfo draw) => draw is { Name: "OnGUI", DeclaringType: { FullName: "MelonLoader.MelonBase" } } &&
-        draw.GetMethodBody()?.GetILAsByteArray().Length <= 2 && RenderGuard.Exclusive(draw);
-
-    private static void Layout(MonoBehaviour gui, bool needed, ref bool off)
-    {
-        if (needed && off) { off = false; gui.useGUILayout = true; }
-        else if (!needed && !off && gui.useGUILayout) { off = true; gui.useGUILayout = false; }
     }
 
     private static void Collect<T>(string method, MonoBehaviour[] scripts) where T : Component
@@ -140,32 +81,24 @@ internal static class IdleUi
     // Skip IMGUI's layout pass where nothing uses automatic layout.
     internal static void BeforeGui()
     {
-        if (!editorLayout && editor) Layout(editor, false, ref editorLayout);
-        if (!inputLayout && input) Layout(input, false, ref inputLayout);
-        if (melons) Layout(melons, MelonsDraw(), ref melonLayout);
-#if UMM
+        if (!editorLayout && editor && editor.useGUILayout) { editorLayout = true; editor.useGUILayout = false; }
+        if (!inputLayout && input && input.useGUILayout) { inputLayout = true; input.useGUILayout = false; }
         if (!manager) return;
         bool needed = manager.Opened || popups.Count != 0 || windows.Count != 0;
         // A mod can be switched on or add its window in the middle of an attempt.
         if (!needed)
             foreach (var mod in UnityModManager.modEntries)
                 if (mod.OnFixedGUI != null) { needed = true; break; }
-        Layout(manager, needed, ref managerLayout);
-#endif
+        if (needed && managerLayout) { managerLayout = false; manager.useGUILayout = true; }
+        else if (!needed && !managerLayout && manager.useGUILayout) { managerLayout = true; manager.useGUILayout = false; }
     }
 
     internal static void Release()
     {
         if (editorLayout && editor) editor.useGUILayout = true;
-#if UMM
         if (managerLayout && manager) manager.useGUILayout = true;
-#endif
         if (inputLayout && input) input.useGUILayout = true;
-        if (melonLayout && melons) melons.useGUILayout = true;
-        editorLayout = inputLayout = melonLayout = false;
-#if UMM
-        managerLayout = false;
-#endif
+        editorLayout = managerLayout = inputLayout = false;
         skippedFrame = -1;
         busy = true;
     }
@@ -176,7 +109,6 @@ internal static class IdleUi
     internal static void Check()
     {
         events = RenderGuard.Exclusive(Method<EventSystem>("Update"));
-        melonActions = null;
         if (hidden.Count != 0 && !(RenderGuard.Exclusive(Method<RectMask2D>(nameof(RectMask2D.PerformClipping))) &&
             RenderGuard.Exclusive(Method<ScrollRect>("LateUpdate")))) hidden.Clear();
     }

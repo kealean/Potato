@@ -15,7 +15,7 @@ internal static class LigatureRecords
     private static Action<TMP_FontAsset, uint> search;
     private static bool needed;
 
-    internal static void Patch(HarmonyLib.Harmony harmony)
+    internal static void Patch(Harmony harmony)
     {
         PatchKerning(harmony);
         var update = AccessTools.DeclaredMethod(typeof(TMP_FontAsset), "UpdateGSUBFontFeaturesForNewGlyphIndex");
@@ -61,7 +61,7 @@ internal static class LigatureRecords
     private static Func<TMP_FontAsset, uint, uint> glyphOf;
     private static MethodInfo[] searches;
 
-    private static void PatchKerning(HarmonyLib.Harmony harmony)
+    private static void PatchKerning(Harmony harmony)
     {
         static MethodInfo Find(string name, params Type[] types) => AccessTools.DeclaredMethod(typeof(TMP_FontAsset), name, types);
         var update = Find("UpdateGPOSFontFeaturesForNewlyAddedGlyphs");
@@ -81,7 +81,7 @@ internal static class LigatureRecords
         if (!source || !source.name.StartsWith("SourceHanSans", StringComparison.Ordinal) ||
             glyphOf(__instance, 0xD7A3) != LastSyllable) return true;
         foreach (var search in searches)
-            if (HarmonyLib.Harmony.GetPatchInfo(search)?.Owners.Count > 0) return true;
+            if (Harmony.GetPatchInfo(search)?.Owners.Count > 0) return true;
         ___m_GlyphIndexListNewlyAdded.Clear();
         return false;
     }

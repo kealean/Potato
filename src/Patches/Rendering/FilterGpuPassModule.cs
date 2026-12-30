@@ -30,7 +30,7 @@ public sealed class FilterGpuPassModule : IPotatoModule
         [typeof(CameraFilterPack_Color_Invert)] = new[] { "_TimeX", "_Fade", "_ScreenResolution" }
     };
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         RenderGuard.Install(harmony);
         HarmonyMethod Hook(string name) => new(typeof(FilterGpuPassModule), name);

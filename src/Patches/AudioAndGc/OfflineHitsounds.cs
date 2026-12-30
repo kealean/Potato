@@ -72,13 +72,13 @@ internal static class RendererAudio
     // The renderer tells countdown ticks from other hitsounds by the same rule.
     internal static bool IsTick(string name, int priority) => priority == 10 && name == "sndHat";
 
-    internal static bool Attach(HarmonyLib.Harmony harmony, Assembly renderer)
+    internal static bool Attach(Harmony harmony, Assembly renderer)
     {
         var manager = renderer.GetType("ADOFAIRenderer.Core.RenderManager", true);
         var offline = renderer.GetType("ADOFAIRenderer.Util.Audio.OfflineAudioMixer", true);
         var voice = renderer.GetType("ADOFAIRenderer.Util.Audio.Mixer.VoiceMixer", true);
         var mix = AccessTools.DeclaredMethod(voice, "Mix", new[] { typeof(long), typeof(Span<double>) });
-        if (mix != null && HarmonyLib.Harmony.GetPatchInfo(mix)?.Owners.Contains(harmony.Id) == true) return false;
+        if (mix != null && Harmony.GetPatchInfo(mix)?.Owners.Contains(harmony.Id) == true) return false;
         gain = 0;
         var instanceGetter = AccessTools.PropertyGetter(manager, "Instance");
         instance = instanceGetter == null ? null : Delegate.CreateDelegate(typeof(Func<object>), instanceGetter, false) as Func<object> ?? (() => instanceGetter.Invoke(null, null));

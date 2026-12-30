@@ -99,7 +99,7 @@ public sealed partial class DOTweenBatchAndHudHandlesModule : IPotatoModule
         EngineLoop.Reset();
     }
 
-    public void Apply(HarmonyLib.Harmony harmony, PotatoContext ctx)
+    public void Apply(Harmony harmony, PotatoContext ctx)
     {
         level = LevelLifecycle.LevelGeneration;
         static HarmonyMethod Patch(string name) => new(typeof(DOTweenBatchAndHudHandlesModule), name);
@@ -347,7 +347,7 @@ public sealed partial class DOTweenBatchAndHudHandlesModule : IPotatoModule
         if (text && original.Name == "Show")
         {
             int start = c.FindIndex(i => i.opcode == OpCodes.Newarr && Equals(i.operand, typeof(TextMeshPro))) - 1;
-            int end = c.FindIndex(start, i => i.opcode == OpCodes.Blt_S || i.opcode == OpCodes.Blt) + 1;
+            int end = c.FindIndex(start, i => i.opcode == OpCodes.Blt_S) + 1;
             var localization = AccessTools.DeclaredMethod(typeof(RDUtils), "ToLocalized", new[] { typeof(HitMargin), typeof(HitMarginPerfectTextPreset?) });
             int localized = c.FindIndex(i => i.Calls(localization));
             Require(start > 0 && c[start].LoadsConstant(2) && end > start && c[end].IsLdarg(0) &&
@@ -400,7 +400,7 @@ public sealed partial class DOTweenBatchAndHudHandlesModule : IPotatoModule
     private static void EnterMove() => ++moveDepth;
     private static void ExitMove() => --moveDepth;
 
-    private static void ResolveAxes(HarmonyLib.Harmony harmony, MethodInfo move)
+    private static void ResolveAxes(Harmony harmony, MethodInfo move)
     {
         var body = PatchProcessor.GetOriginalInstructions(move);
         var local = (MethodInfo)body.Find(i => i.operand is MethodInfo m && m.DeclaringType == typeof(ffxMoveFloorPlus) &&
@@ -435,7 +435,7 @@ public sealed partial class DOTweenBatchAndHudHandlesModule : IPotatoModule
 
     private static bool Unobserved(MethodBase method)
     {
-        var info = HarmonyLib.Harmony.GetPatchInfo(method);
+        var info = Harmony.GetPatchInfo(method);
         if (info != null)
             foreach (var owner in info.Owners)
                 if (owner != PatchRegistry.HarmonyId) return false;
