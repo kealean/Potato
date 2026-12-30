@@ -120,6 +120,27 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
             }
             warmed.Clear();
             warmOwner = null;
+            if (UnityEngine.Object.FindAnyObjectByType<AudioManager>() is { } manager && manager && manager.rdMP3Streams != null)
+                foreach (var stream in manager.rdMP3Streams)
+                    if (stream != null) RestoreSamples(stream);
+            if (keptStream != null) RestoreSamples(keptStream);
+        }
+    }
+
+    // Stock reads the List<float>. Give it back when the hooks are gone, so the song goes on.
+    private static void RestoreSamples(RDMP3Stream instance)
+    {
+        if (!streams.TryGetValue(instance, out var state)) return;
+        lock (state.Sync)
+        {
+            if (!state.Chunked || state.Disposed || state.Chunks == null || mp3Stream(instance) == null) return;
+            var list = new List<float>(state.SampleCount + 65536);
+            for (int i = 0; i < state.SampleCount; i++)
+                list.Add(state.Chunks[i >> PcmChunkShift][i & PcmChunkMask] / 32767f);
+            mp3Samples(instance) = list;
+            state.Chunked = false;
+            state.Chunks = null;
+            state.SampleCount = 0;
         }
     }
 
@@ -272,13 +293,12 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
                 int available = state.SampleCount - position;
                 int copied = available > 0 ? Math.Min(data.Length, available) : 0;
                 int dst = 0, src = position;
-                const float scale = 1f / 32767f;
                 while (dst < copied)
                 {
                     var chunk = state.Chunks[src >> PcmChunkShift];
                     int offset = src & PcmChunkMask;
                     int take = Math.Min(copied - dst, PcmChunkSize - offset);
-                    for (int k = 0; k < take; k++) data[dst + k] = chunk[offset + k] * scale;
+                    for (int k = 0; k < take; k++) data[dst + k] = chunk[offset + k] / 32767f;
                     dst += take;
                     src += take;
                 }
@@ -307,7 +327,7 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
                         mp3Times(__instance)++;
                         int pairs = read & ~1;
                         for (int i = 0; i < pairs; i += 2)
-                            samples.Add((short)((buf[i + 1] << 8) | buf[i]) * (1f / 32767f));
+                            samples.Add((short)((buf[i + 1] << 8) | buf[i]) / 32767f);
                         if (read != bytes)
                         {
                             eof = true;
@@ -392,13 +412,12 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         __instance.channelCount = stream.ChannelCount;
         __instance.frameCount = __instance.channelCount > 0 ? total / __instance.channelCount : 0;
         var flat = new float[total];
-        const float scale = 1f / 32767f;
         int written = 0;
         for (int c = 0; c < chunks.Count && written < total; c++)
         {
             var chunk = chunks[c];
             int take = Math.Min(total - written, chunk.Length);
-            for (int k = 0; k < take; k++) flat[written + k] = chunk[k] * scale;
+            for (int k = 0; k < take; k++) flat[written + k] = chunk[k] / 32767f;
             written += take;
         }
         clipDataSamples(__instance) = flat;
@@ -586,6 +605,7 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
     {
         PotatoHitsoundPremixer.Stop();
         if (!__instance) return;
+        DropKept(__instance.song ? __instance.song.clip : null);
         ref var routine = ref startMusic(__instance);
         if (routine != null)
         {
@@ -831,9 +851,24 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         }
     }
 
+    private static AudioClip keptClip;
+    private static RDMP3Stream keptStream;
+
+    // Free the song of the previous level once the conductor holds another one.
+    private static void DropKept(AudioClip current)
+    {
+        if (keptClip && keptClip == current) return;
+        if (keptStream != null) UnloadMp3(keptStream);
+        if (keptClip) UnityEngine.Object.Destroy(keptClip);
+        keptStream = null;
+        keptClip = null;
+    }
+
     private static void Flush(AudioManager __instance)
     {
         PotatoHitsoundPremixer.DisposeAll();
+        var current = ADOBase.conductor && ADOBase.conductor.song ? ADOBase.conductor.song.clip : null;
+        DropKept(current);
         // FlushData replaces reusableSources without destroying queued GameObjects, and drops external clips/MP3 streams.
         if (__instance.reusableSources != null)
             foreach (var source in __instance.reusableSources)
@@ -841,21 +876,25 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         warmed.Clear();
         if (__instance.audioLib != null)
         {
-            var playing = ADOBase.conductor && ADOBase.conductor.song ? ADOBase.conductor.song : null;
             foreach (var pair in __instance.audioLib)
             {
                 if (!pair.Key.EndsWith("*external", StringComparison.Ordinal) ||
                     __instance.audioLibHandles != null && __instance.audioLibHandles.ContainsKey(pair.Key)) continue;
                 var clip = pair.Value;
                 if (!clip) continue;
-                if (playing && playing.clip == clip) { playing.Stop(); playing.clip = null; }
+                // A level that fails to open leaves the old level and its song in place.
+                if (clip == current) { keptClip = clip; continue; }
                 clip.UnloadAudioData();
                 UnityEngine.Object.Destroy(clip);
             }
         }
         if (__instance.rdMP3Streams != null)
             for (int i = 0; i < __instance.rdMP3Streams.Count; i++)
-                if (__instance.rdMP3Streams[i] is { } stream) UnloadMp3(stream);
+                if (__instance.rdMP3Streams[i] is { } stream)
+                {
+                    if (keptClip && mp3Clip(stream) == keptClip) keptStream = stream;
+                    else UnloadMp3(stream);
+                }
         if (__instance.musicTracks != null)
             for (int i = __instance.musicTracks.Count - 1; i >= 0; i--)
                 if (!__instance.musicTracks[i].audioSource) __instance.musicTracks.RemoveAt(i);
