@@ -29,8 +29,9 @@ public sealed class PotatoSettings : UnityModManager.ModSettings
     public bool ReleaseClosedEditor = true;
     public bool BulkEditorPicking = false;
     public bool PrewarmRecolorMeshes = false;
-    // BC3 takes a quarter of the graphics memory. Lossy: off keeps the exact pixels.
-    public bool CompressTextures;
+    // BC7 takes a quarter of the graphics memory. Lossy: off keeps the exact pixels, but charts with many images then run
+    // at half the speed or less on a card with 8 GB.
+    public bool CompressTextures = true;
 
     // Gameplay & VFX
     public bool VolumeTrackZeroAlloc = true;
@@ -85,12 +86,12 @@ public sealed class PotatoSettings : UnityModManager.ModSettings
     public bool RecordHitchTiles = true;
     public bool EnableTelemetryOverlay = false;
 
-    // Files without it are from when the two options below were on by default.
+    // Files without it can be from when FastMovieBlur was on by default.
     public int Revision;
 
     internal void Upgrade()
     {
-        if (Revision < 1) CompressTextures = FastMovieBlur = false;
+        if (Revision < 1) FastMovieBlur = false;
     }
 
     public override void Save(UnityModManager.ModEntry entry)

@@ -5,6 +5,7 @@ struct packer
 {
     int width, height, wide, high, mode, stride, top;
     byte *blocks, *memory, *band, *tail;
+    void (*pack)(const byte *rows, ptrdiff_t stride, int width, byte *to);
     // Only for resizing. The next row of the result, and for every column the pixels to mix and the weight of the second.
     packer *result;
     int *columns, next;
@@ -28,9 +29,11 @@ static void mix(int i, int from, int to, int *found)
 
 packer *packer_new(int width, int height, int wide, int high, int mode, byte *blocks)
 {
+    int format = mode & BC7;
+    mode &= ~BC7;
     packer *p = fits(width, height, wide, high, mode) ? calloc(1, sizeof *p) : NULL;
     if (!p) return NULL;
-    *p = (packer){ .width = width, .height = height, .wide = wide, .high = high, .mode = mode, .blocks = blocks };
+    *p = (packer){ .width = width, .height = height, .wide = wide, .high = high, .mode = mode, .blocks = blocks, .pack = format ? bc7_row : blocks_row };
     if (mode != RESIZE)
     {
         p->stride = wide * 4;
@@ -44,7 +47,7 @@ packer *packer_new(int width, int height, int wide, int high, int mode, byte *bl
         p->stride = width * 4 + 64;
         p->memory = malloc(2 * (size_t)p->stride + (size_t)wide * 12);
         p->columns = (int *)(p->memory + 2 * (ptrdiff_t)p->stride);
-        p->result = packer_new(wide, high, wide, high, EDGE, blocks);
+        p->result = packer_new(wide, high, wide, high, EDGE | format, blocks);
         p->next = high - 1;
     }
     if (!p->memory || mode == RESIZE && !p->result)
@@ -131,8 +134,8 @@ void packer_done(packer *p, int y)
     }
     uint32_t *row = (uint32_t *)packer_place(p, y);
     for (int x = p->width; x < p->wide; x++) row[x] = row[source(p, x, p->width, p->wide)];
-    if (y < p->top && (y & 3) == 0) blocks_row(p->band, p->stride, p->wide, p->blocks + (ptrdiff_t)(y >> 2) * p->stride);
+    if (y < p->top && (y & 3) == 0) p->pack(p->band, p->stride, p->wide, p->blocks + (ptrdiff_t)(y >> 2) * p->stride);
     if (y != 0) return;
     for (int more = p->height; more < p->high; more++) memcpy(packer_place(p, more), packer_place(p, source(p, more, p->height, p->high)), p->stride);
-    for (int more = p->top; more < p->high; more += 4) blocks_row(packer_place(p, more), p->stride, p->wide, p->blocks + (ptrdiff_t)(more >> 2) * p->stride);
+    for (int more = p->top; more < p->high; more += 4) p->pack(packer_place(p, more), p->stride, p->wide, p->blocks + (ptrdiff_t)(more >> 2) * p->stride);
 }

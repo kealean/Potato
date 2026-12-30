@@ -232,7 +232,7 @@ static size_t chunks(form *f, const byte *file, int length, byte *copy, const by
 bool png_decode(const byte *file, int length, int width, int height, int kind, int step, byte *pixels, int wide, int high)
 {
     int color = kind & 255, depth = kind >> 8 & 255;
-    if (width <= 0 || width > 16384 || height <= 0 || height > 16384 || kind >> 17 != 0 || step < 0 || step > 4 || color >= 4 && step == 3 ||
+    if (width <= 0 || width > 16384 || height <= 0 || height > 16384 || kind >> 17 != 0 || step < 0 || step > 4 && step >> 2 != 2 || color >= 4 && step == 3 ||
         !(depth == 8 && (color == 0 || color == 2 || color == 3 || color == 4 || color == 6) || (depth == 1 || depth == 2 || depth == 4) && (color == 0 || color == 3))) return false;
     form f = { .color = color, .depth = depth, .bits = depth * (color == 2 ? 3 : color == 4 ? 2 : color == 6 ? 4 : 1) };
     const byte *data = NULL;
@@ -245,9 +245,9 @@ bool png_decode(const byte *file, int length, int width, int height, int kind, i
     }
     byte *joined = data ? NULL : malloc(size);
     if (joined) chunks(&f, file, length, joined, &data);
-    packer *pack = step < 3 ? packer_new(width, height, wide, high, step, pixels) : NULL;
+    packer *pack = step < 3 || step > 4 ? packer_new(width, height, wide, high, step, pixels) : NULL;
     bool good = false;
-    if ((joined || data) && (pack || step >= 3) && (f.stream = inflater_new(joined ? joined : data, size)))
+    if ((joined || data) && (pack || step == 3 || step == 4) && (f.stream = inflater_new(joined ? joined : data, size)))
         good = (kind >> 16 == 0 ? plain : interlaced)(&f, width, height, step, pixels, pack) && inflater_finished(f.stream);
     free(f.stream);
     free(f.memory);

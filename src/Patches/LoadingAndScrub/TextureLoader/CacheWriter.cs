@@ -13,7 +13,7 @@ namespace Potato;
 // left behind follow those of the latest one, and take only the room that leaves.
 internal static class CacheWriter
 {
-    // Smaller files decode about as fast as a cache file opens. Of the decoded pixels: BC3 has a quarter of their size.
+    // Smaller files decode about as fast as a cache file opens. Of the decoded pixels: compressed ones have a quarter of their size.
     internal const int Smallest = 256 << 10;
     private const long Budget = 512L << 20;
     // One queue per load, the latest last. None is empty.
@@ -37,10 +37,10 @@ internal static class CacheWriter
     internal static unsafe void Add(Texture2D texture, string path, long length, TexturePrefetch.Image request = null)
     {
         if (!TextureCache.Enabled || !texture.isReadable || texture.mipmapCount != 1 ||
-            texture.format is not (TextureFormat.ARGB32 or TextureFormat.RGBA32 or TextureFormat.RGB24 or TextureFormat.DXT5)) return;
+            texture.format is not (TextureFormat.ARGB32 or TextureFormat.RGBA32 or TextureFormat.RGB24 or TextureFormat.DXT5 or TextureFormat.BC7)) return;
         var file = new FileInfo(path);
         var raw = texture.GetRawTextureData<byte>();
-        bool packed = texture.format == TextureFormat.DXT5;
+        bool packed = TexturePrefetch.Image.Compressed(texture.format);
         long minimum = packed ? Smallest / 4 : Smallest;
         if (raw.Length < minimum || !file.Exists || file.Length != length) return;
         lock (queue)

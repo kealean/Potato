@@ -267,7 +267,7 @@ void widen(const byte *from, byte *to, int width)
 }
 
 // Rows [first, last) of blocks of a whole image with 3 or 4 bytes per pixel.
-API int potato_bc3(const byte *pixels, int width, int step, byte *blocks, int first, int last)
+API int potato_blocks(const byte *pixels, int width, int step, byte *blocks, int first, int last, int bc7)
 {
     byte *band = step == 4 ? NULL : malloc((size_t)width * 16 + 16);
     if (step != 4 && !band) return 0;
@@ -275,7 +275,7 @@ API int potato_bc3(const byte *pixels, int width, int step, byte *blocks, int fi
     {
         const byte *rows = pixels + (ptrdiff_t)y * 4 * width * step;
         for (int i = 0; band && i < 4; i++) widen(rows + (ptrdiff_t)i * width * 3, band + (ptrdiff_t)i * width * 4, width);
-        blocks_row(band ? band : rows, width * 4, width, blocks + (ptrdiff_t)y * width * 4);
+        (bc7 ? bc7_row : blocks_row)(band ? band : rows, width * 4, width, blocks + (ptrdiff_t)y * width * 4);
     }
     free(band);
     return 1;

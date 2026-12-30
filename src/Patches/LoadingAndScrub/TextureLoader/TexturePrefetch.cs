@@ -41,8 +41,18 @@ internal sealed class TexturePrefetch
     // Reserved memory is being filled or uploaded. Held memory belongs to finished textures the game has not asked for.
     // The budget bounds the first, the limit both together.
     private long budget, reserved, limit = long.MaxValue, held;
-    // Keep images whose sides allow it as BC3. Close to the original, not equal to it.
+    // Keep images whose sides allow it as BC7, or BC3 without the native library or on graphics devices before Direct3D 11.
+    // Close to the original, not equal to it.
     private bool packing;
+    internal static TextureFormat Compact = TextureFormat.DXT5;
+
+    // Main thread. Whether images are to be compressed, and as what.
+    private static bool Compress()
+    {
+        if (!Main.Settings.CompressTextures) return false;
+        Compact = NativeCodec.Available && SystemInfo.SupportsTextureFormat(TextureFormat.BC7) ? TextureFormat.BC7 : TextureFormat.DXT5;
+        return SystemInfo.SupportsTextureFormat(Compact);
+    }
     // The image the game waits for. It is needed now, so neither bound applies.
     private Image wanted;
     // Work in chart order, because not everything fits the limit at once.
@@ -86,7 +96,7 @@ internal sealed class TexturePrefetch
             budget = Math.Clamp(memory / 8, 384L << 20, 768L << 20),
             bound = Math.Clamp(Math.Min(memory / (large ? 4 : 8), graphics / 2), 512L << 20, 8L << 30),
             most = large ? 8192 : Ordinary,
-            packing = Main.Settings.CompressTextures && SystemInfo.SupportsTextureFormat(TextureFormat.DXT5)
+            packing = Compress()
         };
         string directory = Path.GetDirectoryName(chart);
         foreach (string name in names) batch.Enqueue(Path.Combine(directory, name), uses[name]);
@@ -501,7 +511,7 @@ internal sealed class TexturePrefetch
             if (image.Cached == null)
             {
                 image.Source = format;
-                image.Format = image.Packed ? TextureFormat.DXT5 : image.Source;
+                image.Format = image.Packed ? Compact : image.Source;
             }
             // In chart order, a later image must not take the room an earlier one waits for.
             if (image != wanted && (ordered && kept != 0 || !Fits(image.Room)))
@@ -796,14 +806,14 @@ internal sealed class TexturePrefetch
             return false;
         }
         if (maxSide != -1 || string.IsNullOrEmpty(path)) return true;
-        if (!(exact && (texture.width | texture.height) % 4 != 0) && Main.Settings.CompressTextures && SystemInfo.SupportsTextureFormat(TextureFormat.DXT5))
+        if (!(exact && (texture.width | texture.height) % 4 != 0) && Compress())
             TryPackStock(texture);
         if (current != null) CacheWriter.Add(texture, path, bytes.Length);
         return true;
     }
 
-    // BC3 blocks of the decoded pixels in src, which has room for the extra texels. Without them the image is resized.
-    internal static void Pack(IntPtr src, int width, int height, int step, IntPtr dst, int wide, int high, bool pads, bool repeats, bool parallel)
+    // Blocks of the decoded pixels in src, which has room for the extra texels. Without them the image is resized.
+    internal static void Pack(IntPtr src, int width, int height, int step, IntPtr dst, int wide, int high, bool pads, bool repeats, bool parallel, bool bc7 = false)
     {
         IntPtr aligned = IntPtr.Zero;
         try
@@ -819,8 +829,8 @@ internal sealed class TexturePrefetch
             const int strip = 16;
             if (parallel && rows >= 32)
                 System.Threading.Tasks.Parallel.For(0, (rows + strip - 1) / strip, c =>
-                    NativeCodec.Encode(src, wide, step, dst, c * strip, Math.Min(rows, (c + 1) * strip)));
-            else NativeCodec.Encode(src, wide, step, dst, 0, rows);
+                    NativeCodec.Encode(src, wide, step, dst, c * strip, Math.Min(rows, (c + 1) * strip), bc7));
+            else NativeCodec.Encode(src, wide, step, dst, 0, rows, bc7);
         }
         finally { if (aligned != IntPtr.Zero) Marshal.FreeHGlobal(aligned); }
     }
@@ -855,8 +865,8 @@ internal sealed class TexturePrefetch
                 uint* p = (uint*)src;
                 for (int i = 0, count = w * h; i < count; i++) p[i] = Swap(p[i]);
             }
-            Pack(src, w, h, step, dst, dstW, dstH, pads, repeats, true);
-            if (!texture.Reinitialize(dstW, dstH, TextureFormat.DXT5, false)) return false;
+            Pack(src, w, h, step, dst, dstW, dstH, pads, repeats, true, Compact == TextureFormat.BC7);
+            if (!texture.Reinitialize(dstW, dstH, Compact, false)) return false;
             var packed = texture.GetRawTextureData<byte>();
             if (packed.Length != blockSize) return false;
             Buffer.MemoryCopy((void*)dst, NativeArrayUnsafeUtility.GetUnsafePtr(packed), blockSize, blockSize);
@@ -878,7 +888,7 @@ internal sealed class TexturePrefetch
         internal int Load;
         internal Texture2D Texture;
         internal TextureCache.Entry Cached, PackedEntry;
-        // The header was read, so the file can be decoded here. Packed: decode, then encode as BC3. Padded: the texture is larger
+        // The header was read, so the file can be decoded here. Packed: decode, then compress. Padded: the texture is larger
         // than the image, see PaddedImages.
         internal bool Known, Packed, Padded;
         // Its form is chosen.
@@ -932,10 +942,11 @@ internal sealed class TexturePrefetch
         internal long Room => Packed && !Straight ? (long)Size + (long)Wide * High * PixelSize(Source) +
             (Resized ? (long)SourceWidth * SourceHeight * PixelSize(Source) : 0) : Size;
         // How the native library makes the sides multiples of 4.
-        private int Sides => Resized ? 2 : Padded && Repeats ? 1 : 0;
+        private int Sides => (Resized ? 2 : Padded && Repeats ? 1 : 0) + (Format == TextureFormat.BC7 ? 8 : 0);
         // How the disk cache names this form of the image.
-        internal string Form => !Packed ? "" : !Padded ? TextureCache.Packed : Repeats ? TextureCache.Repeated : TextureCache.Clamped;
-        internal static int PixelSize(TextureFormat format) => format switch { TextureFormat.DXT5 => 1, TextureFormat.RGB24 => 3, _ => 4 };
+        internal string Form => !Packed ? "" : TextureCache.Form(Compressed(Format) ? Format : Compact, Padded, Repeats);
+        internal static bool Compressed(TextureFormat format) => format is TextureFormat.DXT5 or TextureFormat.BC7;
+        internal static int PixelSize(TextureFormat format) => format switch { TextureFormat.DXT5 or TextureFormat.BC7 => 1, TextureFormat.RGB24 => 3, _ => 4 };
 
         internal bool Probe()
         {
@@ -956,7 +967,7 @@ internal sealed class TexturePrefetch
             if (PackedEntry == null) Cached = TextureCache.Find(Path, Length, Time, "", false);
             if (Owner is { packing: true } && !Known)
             {
-                PackedEntry = TextureCache.Find(Path, Length, Time, TextureCache.Packed, false);
+                PackedEntry = TextureCache.Find(Path, Length, Time, TextureCache.Form(Compact, false, false), false);
                 if (PackedEntry != null) Cached = PackedEntry;
                 else if (Cached != null && BlockCodec.CanPack(Cached.Width, Cached.Height, Owner.maxSide) &&
                     (long)Cached.Width * Cached.Height * PixelSize(Cached.Format) >= CacheWriter.Smallest)
@@ -1143,7 +1154,7 @@ internal sealed class TexturePrefetch
             try
             {
                 if (!plain.Decode(ref buffer)) return false;
-                Pack(plain.Pixels, sw, sh, step, Pixels, Wide, High, Padded, Repeats, false);
+                Pack(plain.Pixels, sw, sh, step, Pixels, Wide, High, Padded, Repeats, false, Format == TextureFormat.BC7);
                 return true;
             }
             finally { Marshal.FreeHGlobal(plain.Pixels); }

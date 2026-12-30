@@ -253,7 +253,7 @@ public static class Main
         if (showLossy)
         {
             GUI.enabled = enabled && s.FastJsonAndDecode;
-            s.CompressTextures = GUILayout.Toggle(s.CompressTextures, "Compress chart images (BC3) — Uses less video memory. Colours may differ slightly. Applies when a level is opened.");
+            s.CompressTextures = GUILayout.Toggle(s.CompressTextures, "Compress chart images (BC7) — A quarter of the video memory, much higher FPS in charts with many images. Colours may differ slightly. Applies when a level is opened.");
             GUI.enabled = enabled && s.FilterPropertyIds;
             s.FastMovieBlur = GUILayout.Toggle(s.FastMovieBlur, "Faster Movie blur — Fewer texture reads. Colours may differ slightly.");
             GUI.enabled = enabled && s.FilterReflectionAndBlitFix;

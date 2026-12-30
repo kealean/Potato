@@ -117,7 +117,7 @@ internal static partial class DecoBatch
         var sheet = cells;
         int column = cellColumns++;
         // The lookup costs a little for each pixel that shows. Compressed images are cheap to read and need more empty cells to gain.
-        int enough = OpaqueCells * OpaqueCells * (texture.format == TextureFormat.DXT5 ? 5 : 2) / 8;
+        int enough = OpaqueCells * OpaqueCells * (TexturePrefetch.Image.Compressed(texture.format) ? 5 : 2) / 8;
         var target = Cells(opaqueProgram, texture);
         Graphics.CopyTexture(target, 0, 0, 0, 0, OpaqueCells, OpaqueCells, sheet, 0, 0, column % CellColumns * OpaqueCells, column / CellColumns * OpaqueCells);
         cellRequests++;
