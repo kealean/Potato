@@ -21,6 +21,7 @@ internal static class StockScriptOpt
         harmony.Patch(Method<scrController>("Update"), transpiler: Patch(nameof(Combos)));
         harmony.Patch(Method<scrPortalParticles>("Refresh"), prefix: Patch(nameof(Portal)));
         harmony.Patch(Method<scrCamera>("Update"), transpiler: Patch(nameof(Turning)));
+        harmony.Patch(Method<scrRing>("UpdateScale"), prefix: Patch(nameof(Ring)));
         if (RenderGuard.Exclusive(AccessTools.PropertyGetter(typeof(RDInput), nameof(RDInput.mouseScrollDelta))))
             harmony.Patch(Method<scnEditor>("Update"), transpiler: Patch(nameof(Scrolling)));
     }
@@ -36,6 +37,14 @@ internal static class StockScriptOpt
             if (op.Calls(stock)) op.operand = AccessTools.Method(typeof(StockScriptOpt), nameof(Combo));
             yield return op;
         }
+    }
+
+    // The stock method reads the planet's scale twice.
+    private static bool Ring(scrRing __instance, float ___scalePercent, float ___targetScale)
+    {
+        float scale = __instance.planet.transform.localScale.x;
+        if (scale != 0f) __instance.transform.localScale = Vector3.one * (___scalePercent * ___targetScale / scale);
+        return false;
     }
 
     private static IEnumerable<CodeInstruction> Turning(IEnumerable<CodeInstruction> instructions)
