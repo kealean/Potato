@@ -479,6 +479,7 @@ static partial class Program
             "scnGame.LoadLevel" => "LoadCall,Sweep",
             "scnGame.FinishCustomLevelLoading" or "scnGame.ResetScene" => "Components,Project",
             "scrConductor.Update" => "HitNames,Update",
+            "scrController.Update" => "Combos,PlayerLoops",
             "scrPlanet.MoveToNextFloor" => "Landing,Project",
             "scrPlanet.ScrubToFloorNumber" => "Seek,PlanetSeek",
             "ffxCameraPlus.StartEffect" => "CameraIL,CameraReads",
@@ -500,6 +501,10 @@ static partial class Program
         // The divisor hook saves its state for a finalizer, so it has to run before the one that skips.
         if (name == "CameraFilterPack_Blur_Movie.OnRenderImage")
             return PatchProcessor.GetSortedPatchMethods(target, info.Prefixes.ToArray()).Select(m => m.Name).SequenceEqual(new[] { "BeginDivisor", "Fuse" });
+        // The hook only stops the editor while another level opens. The rewrite is inside the stock body.
+        if (name == "scnEditor.Update")
+            return skips.Single().PatchMethod.Name == "UpdateEditor" && info.Transpilers.Single().PatchMethod.Name == "Scrolling" &&
+                info.Postfixes.Count + info.Finalizers.Count == 0;
         // Physical bursts leave virtual levels alone, and virtual bursts leave physical ones alone.
         if (name == "scrPlayer.OttoHoldHit")
             return skips.Length == 2 && skips.Select(p => p.PatchMethod.DeclaringType).OrderBy(t => t.Name)
