@@ -100,6 +100,29 @@ static partial class Program
                 for (int i = 0; i < total; i++) Require(written[i] == Pcm(i) * 1f / 32767f, "decoded sample " + i);
                 Console.WriteLine("MP3 clip filled in pieces, every sample as stock PASS");
 
+                // A preview whose clip is destroyed gives its samples and its file back. Stock code must still be able to end a stream.
+                var streams = new[] { "gone", "kept" }.Select(_ => (RDMP3Stream)FormatterServices.GetUninitializedObject(typeof(RDMP3Stream))).ToArray();
+                try
+                {
+                    var manager = objects.Live<AudioManager>();
+                    manager.rdMP3Streams = new(streams);
+                    foreach (var stream in streams)
+                    {
+                        AccessTools.Field(typeof(RDMP3Stream), "stream").SetValue(stream,
+                            FormatterServices.GetUninitializedObject(typeof(MP3Sharp.MP3Stream)));
+                        call = new object[] { stream, 1f, null };
+                        Require(!(bool)AccessTools.Method(type, "CreateMp3").Invoke(null, call) &&
+                            AccessTools.Field(typeof(RDMP3Stream), "samples").GetValue(stream) != null, "MP3 stream without a sample list");
+                    }
+                    AccessTools.Field(typeof(RDMP3Stream), "clip").SetValue(streams[0], null);
+                    Invoke(type, "DropPreviews", manager);
+                    Require(manager.rdMP3Streams.Single() == streams[1] &&
+                        AccessTools.Field(typeof(RDMP3Stream), "stream").GetValue(streams[0]) == null &&
+                        AccessTools.Field(typeof(RDMP3Stream), "stream").GetValue(streams[1]) != null, "destroyed preview kept");
+                    Console.WriteLine("MP3 previews of destroyed clips closed PASS");
+                }
+                finally { foreach (var stream in streams) GC.SuppressFinalize(stream); }
+
                 foreach (string name in new[] { "loadType", "frequency", "loadState" })
                     Program.mono_add_internal_call($"UnityEngine.AudioClip::get_{name}_Injected",
                         name == "loadType" ? Zero : name == "frequency" ? Frequency : Loaded);

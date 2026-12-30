@@ -155,6 +155,7 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         Prefix(typeof(RDMP3Stream), "OnAudioRead", nameof(ReadMp3));
         Prefix(typeof(RDMP3Stream), "OnAudioSetPosition", nameof(SeekMp3));
         Prefix(typeof(RDMP3Stream), "Unload", nameof(UnloadMp3));
+        Prefix(typeof(AudioManager), "FindOrLoadAudioClipExternal", nameof(DropPreviews));
         Prefix(typeof(AudioClipData), "LoadFromPath", nameof(LoadMp3Data));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(AudioClipData), "CreateAudioClip"), prefix: Patch(nameof(CreateDecoded)));
         var conductor = typeof(scrConductor);
@@ -185,6 +186,18 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
         PotatoHitsoundPremixer.Install();
     }
 
+    // The level select destroys all but the last five previews. Their files stayed open and their samples in this list.
+    private static void DropPreviews(AudioManager __instance)
+    {
+        var made = __instance.rdMP3Streams;
+        for (int i = made.Count - 1; i >= 0; i--)
+        {
+            if (mp3Clip(made[i])) continue;
+            UnloadMp3(made[i]);
+            made.RemoveAt(i);
+        }
+    }
+
     // Store decoded MP3 PCM as 64 KB short[] SOH chunks instead of an upfront LOH List<float>(freq*(len+72)) that doubles mid-song.
     private static bool CreateMp3(RDMP3Stream __instance, float length, ref AudioClip __result)
     {
@@ -203,7 +216,8 @@ public sealed class AudioAndHitsoundOptModule : IPotatoModule
             state.Chunked = true;
             state.Disposed = false;
         }
-        mp3Samples(__instance) = null;
+        // Empty and not null: once the mod is off, the finalizer of the game clears it.
+        mp3Samples(__instance) = new List<float>();
         var read = (AudioClip.PCMReaderCallback)Delegate.CreateDelegate(typeof(AudioClip.PCMReaderCallback), __instance, mp3OnRead);
         var seek = (AudioClip.PCMSetPositionCallback)Delegate.CreateDelegate(typeof(AudioClip.PCMSetPositionCallback), __instance, mp3OnSeek);
         var clip = AudioClip.Create(mp3Name(__instance), frameCount, channelCount, frequency, stream: true, read, seek);
