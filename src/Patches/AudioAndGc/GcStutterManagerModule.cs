@@ -19,6 +19,23 @@ public sealed class GcStutterManagerModule : IPotatoModule
     private static long baseline;
     private static double started;
     private static bool conflict = true;
+    private static bool floorCacheHooked;
+    private static readonly AccessTools.FieldRef<scrController, Material> controllerLineMat =
+        AccessTools.FieldRefAccess<scrController, Material>("lineMaterial");
+    private static readonly AccessTools.FieldRef<PauseMenu, RenderTexture> pausePlanetsRt =
+        AccessTools.FieldRefAccess<PauseMenu, RenderTexture>("pausePlanetsRenderTexture");
+    private static readonly AccessTools.FieldRef<PauseMenu, TakeScreenshot> pauseScreenshot =
+        AccessTools.FieldRefAccess<PauseMenu, TakeScreenshot>("takeScreenshot");
+    private static readonly AccessTools.FieldRef<PauseMenu, PracticeTimeline> pauseTimeline =
+        AccessTools.FieldRefAccess<PauseMenu, PracticeTimeline>("practiceTimeline");
+    private static readonly AccessTools.FieldRef<TakeScreenshot, RenderTexture> screenshotRt =
+        AccessTools.FieldRefAccess<TakeScreenshot, RenderTexture>("blurredTexture");
+    private static readonly AccessTools.FieldRef<TakeScreenshot, Material> screenshotMat =
+        AccessTools.FieldRefAccess<TakeScreenshot, Material>("mat");
+    private static readonly AccessTools.FieldRef<TakeScreenshot, bool> screenshotSetup =
+        AccessTools.FieldRefAccess<TakeScreenshot, bool>("setup");
+    private static readonly AccessTools.FieldRef<PracticeTimeline, bool> timelineInit =
+        AccessTools.FieldRefAccess<PracticeTimeline, bool>("initialized");
     // Another mod sets the collector itself. A hook in scnGame stops only the work of this module.
     internal static bool HasConflict { get; private set; } = true;
 
@@ -51,6 +68,11 @@ public sealed class GcStutterManagerModule : IPotatoModule
         Restore();
         pending = null;
         scene = null;
+        if (floorCacheHooked && Main.Context?.Registry.Applied.Count == 0)
+        {
+            floorCacheHooked = false;
+            SceneManager.sceneUnloaded -= PruneFloorMeshCache;
+        }
     }
 
     public void Apply(Harmony harmony, PotatoContext ctx)
@@ -66,7 +88,12 @@ public sealed class GcStutterManagerModule : IPotatoModule
         Prefix(typeof(TextureManager), "UnloadTexture", nameof(Invalidate));
         Prefix(typeof(TextureManager), "UnloadSprite", nameof(Invalidate));
         Prefix(game, "ResetScene", nameof(BeginLoad));
-        Prefix(game, "OnDestroy", nameof(Stop));
+        harmony.Patch(AccessTools.DeclaredMethod(game, "OnDestroy"), prefix: Patch(nameof(Stop)), postfix: Patch(nameof(CleanScene)));
+        if (!floorCacheHooked)
+        {
+            floorCacheHooked = true;
+            SceneManager.sceneUnloaded += PruneFloorMeshCache;
+        }
         Prefix(typeof(scrConductor), "StartMusic", nameof(Stop));
         harmony.Patch(AccessTools.DeclaredMethod(game, "Update"), postfix: Patch(nameof(Tick)), finalizer: Patch(nameof(Failed)));
         if (!ctx.Settings.ExperimentalDeferGcInPlay) return;
@@ -90,6 +117,70 @@ public sealed class GcStutterManagerModule : IPotatoModule
     {
         loading = false;
         Restore();
+    }
+
+    // PauseMenu, TakeScreenshot, PracticeTimeline and scrController have no OnDestroy, leaking scene RTs, waveform textures and materials.
+    private static void CleanScene(scnGame __instance)
+    {
+        if (!__instance) return;
+        var controller = ADOBase.controller;
+        if (!controller || controller.gameObject.scene != __instance.gameObject.scene) return;
+        ref var lineMat = ref controllerLineMat(controller);
+        if (lineMat) UnityEngine.Object.Destroy(lineMat);
+        lineMat = null;
+        var menu = controller.pauseMenu;
+        if (!menu) return;
+        ref var planetsRt = ref pausePlanetsRt(menu);
+        if (planetsRt)
+        {
+            if (scrCamera.instance && scrCamera.instance.PausePlanetsCam && scrCamera.instance.PausePlanetsCam.targetTexture == planetsRt)
+                scrCamera.instance.PausePlanetsCam.targetTexture = null;
+            planetsRt.Release();
+            UnityEngine.Object.Destroy(planetsRt);
+            planetsRt = null;
+        }
+        ref var shot = ref pauseScreenshot(menu);
+        if (shot != null)
+        {
+            ref var blur = ref screenshotRt(shot);
+            if (blur) { blur.Release(); UnityEngine.Object.Destroy(blur); blur = null; }
+            ref var mat = ref screenshotMat(shot);
+            if (mat) { UnityEngine.Object.Destroy(mat); mat = null; }
+            screenshotSetup(shot) = false;
+            shot = null;
+        }
+        var timeline = pauseTimeline(menu);
+        if (timeline)
+        {
+            if (timeline.waveRaw && timeline.waveRaw.texture is Texture2D wave && wave && wave.name == "Waveform")
+            {
+                timeline.waveRaw.texture = null;
+                UnityEngine.Object.Destroy(wave);
+            }
+            if (timelineInit(timeline) && timeline.waveMaterial)
+            {
+                UnityEngine.Object.Destroy(timeline.waveMaterial);
+                timeline.waveMaterial = null;
+            }
+        }
+    }
+
+    // FloorMesh.cache grows across every chart played and never destroys unused Meshes.
+    private static void PruneFloorMeshCache(Scene _)
+    {
+        var cache = FloorMesh.cache;
+        if (cache == null || cache.Count <= 128) return;
+        var live = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var fm in UnityEngine.Object.FindObjectsByType<FloorMesh>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (fm && fm.cacheKey != null) live.Add(fm.cacheKey);
+        List<string> stale = null;
+        foreach (var pair in cache)
+            if (!live.Contains(pair.Key)) (stale ??= new()).Add(pair.Key);
+        if (stale == null) return;
+        foreach (string key in stale)
+        {
+            if (cache.Remove(key, out var entry) && entry?.mesh) UnityEngine.Object.Destroy(entry.mesh);
+        }
     }
 
     private static void Invalidate() => pending = null;
