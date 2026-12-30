@@ -40,6 +40,8 @@ internal sealed class ChartBinaryCache
         using var bytes = new MemoryStream();
         using var writer = new BinaryWriter(bytes);
         writer.Write(Format);
+        // Rows hold event numbers of the installed game.
+        writer.Write(typeof(ADOFAI.LevelEventType).Module.ModuleVersionId.ToByteArray());
         writer.Write(editor);
         writer.Write(name);
         writer.Write(length);
