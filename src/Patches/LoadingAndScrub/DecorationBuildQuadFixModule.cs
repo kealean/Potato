@@ -59,8 +59,13 @@ public sealed class DecorationBuildQuadFixModule : IPotatoModule
         AccessTools.StaticFieldRefAccess<Dictionary<string, List<SpriteAlphaMask>>>(AccessTools.DeclaredField(typeof(SpriteAlphaMaskUtils), "taggedAlphaMaskCache"));
     private static readonly AccessTools.FieldRef<int> lastMaskCache =
         AccessTools.StaticFieldRefAccess<int>(AccessTools.DeclaredField(typeof(SpriteAlphaMaskUtils), "lastCache"));
+    private static readonly List<LevelEvent> borderScratch = new();
 
-    public void OnResetCaches() => Clear();
+    public void OnResetCaches()
+    {
+        Clear();
+        borderScratch.Clear();
+    }
 
     public void Apply(Harmony harmony, PotatoContext ctx)
     {
@@ -74,6 +79,8 @@ public sealed class DecorationBuildQuadFixModule : IPotatoModule
             postfix: Hook(nameof(CleanVisual)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(scnGame), "OnDestroy", Type.EmptyTypes),
             postfix: Hook(nameof(ClearMaskCache)));
+        harmony.Patch(AccessTools.DeclaredMethod(manager, "UpdateBordersSizes", Type.EmptyTypes),
+            transpiler: Hook(nameof(ReuseBorderList)), finalizer: Hook(nameof(ReleaseBorderList)));
         harmony.Patch(AccessTools.DeclaredMethod(manager, "UpdateAlphaMaskCacheLateUpdate", Type.EmptyTypes),
             prefix: Hook(nameof(Invalidate)), finalizer: Hook(nameof(Invalidate)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(scnGame), "UpdateDecorationObjects", new[] { typeof(bool) }),
@@ -241,5 +248,30 @@ public sealed class DecorationBuildQuadFixModule : IPotatoModule
         taggedMaskCache()?.Clear();
         lastMaskCache() = -1;
         SpriteAlphaMaskUtils.doRefreshMaskCache = false;
+    }
+
+    private static List<LevelEvent> BorrowBorderList()
+    {
+        borderScratch.Clear();
+        return borderScratch;
+    }
+
+    private static void ReleaseBorderList() => borderScratch.Clear();
+
+    private static IEnumerable<CodeInstruction> ReuseBorderList(IEnumerable<CodeInstruction> instructions)
+    {
+        var ctor = AccessTools.Constructor(typeof(List<LevelEvent>), Type.EmptyTypes);
+        int replaced = 0;
+        foreach (var c in instructions)
+        {
+            if (c.opcode == OpCodes.Newobj && Equals(c.operand, ctor))
+            {
+                c.opcode = OpCodes.Call;
+                c.operand = AccessTools.DeclaredMethod(typeof(DecorationBuildQuadFixModule), nameof(BorrowBorderList));
+                replaced++;
+            }
+            yield return c;
+        }
+        if (replaced != 1) throw new InvalidOperationException("Unexpected UpdateBordersSizes list IL");
     }
 }

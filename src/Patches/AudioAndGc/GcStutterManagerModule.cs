@@ -36,6 +36,16 @@ public sealed class GcStutterManagerModule : IPotatoModule
         AccessTools.FieldRefAccess<TakeScreenshot, bool>("setup");
     private static readonly AccessTools.FieldRef<PracticeTimeline, bool> timelineInit =
         AccessTools.FieldRefAccess<PracticeTimeline, bool>("initialized");
+    private static readonly AccessTools.FieldRef<scrCamera, RenderTexture> cameraRt =
+        AccessTools.FieldRefAccess<scrCamera, RenderTexture>("camRT");
+    private static readonly AccessTools.FieldRef<scrCamera, MeshRenderer> cameraQuad =
+        AccessTools.FieldRefAccess<scrCamera, MeshRenderer>("camQuadMesh");
+    private static readonly AccessTools.FieldRef<scnEditor, Material> editorLineMat =
+        AccessTools.FieldRefAccess<scnEditor, Material>("lineMaterial");
+    private static readonly AccessTools.FieldRef<scrLevelMaker, Material> levelHoldMat =
+        AccessTools.FieldRefAccess<scrLevelMaker, Material>("holdMaterial");
+    private static readonly AccessTools.FieldRef<scrLevelMaker, List<GameObject>> levelHoldGos =
+        AccessTools.FieldRefAccess<scrLevelMaker, List<GameObject>>("holdGOs");
     // Another mod sets the collector itself. A hook in scnGame stops only the work of this module.
     internal static bool HasConflict { get; private set; } = true;
 
@@ -89,6 +99,8 @@ public sealed class GcStutterManagerModule : IPotatoModule
         Prefix(typeof(TextureManager), "UnloadSprite", nameof(Invalidate));
         Prefix(game, "ResetScene", nameof(BeginLoad));
         harmony.Patch(AccessTools.DeclaredMethod(game, "OnDestroy"), prefix: Patch(nameof(Stop)), postfix: Patch(nameof(CleanScene)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(scrCamera), "SetCustomFrameRate", new[] { typeof(bool), typeof(float) }),
+            prefix: Patch(nameof(CaptureCustomFpsRt)), postfix: Patch(nameof(DestroyCustomFpsRt)));
         if (!floorCacheHooked)
         {
             floorCacheHooked = true;
@@ -119,17 +131,75 @@ public sealed class GcStutterManagerModule : IPotatoModule
         Restore();
     }
 
-    // PauseMenu, TakeScreenshot, PracticeTimeline and scrController have no OnDestroy, leaking scene RTs, waveform textures and materials.
+    private static void CaptureCustomFpsRt(scrCamera __instance, bool enable, out RenderTexture __state)
+    {
+        __state = null;
+        if (enable || !__instance) return;
+        var quad = cameraQuad(__instance);
+        var mat = quad ? quad.sharedMaterial : null;
+        if (mat && mat.mainTexture is RenderTexture rt && rt && rt != cameraRt(__instance)) __state = rt;
+    }
+
+    private static void DestroyCustomFpsRt(scrCamera __instance, RenderTexture __state)
+    {
+        if (__state && (!__instance || __state != cameraRt(__instance))) UnityEngine.Object.Destroy(__state);
+    }
+
+    // PauseMenu, TakeScreenshot, PracticeTimeline, scrCamera, scrLevelMaker, scnEditor and scrController have no OnDestroy, leaking scene RTs, textures and materials.
     private static void CleanScene(scnGame __instance)
     {
         if (!__instance) return;
+        var targetScene = __instance.gameObject.scene;
+        var cam = scrCamera.instance;
+        if (cam && cam.gameObject.scene == targetScene)
+        {
+            ref var rt = ref cameraRt(cam);
+            var quad = cameraQuad(cam);
+            var quadMat = quad ? quad.sharedMaterial : null;
+            if (quadMat && quadMat.mainTexture is RenderTexture snap && snap && snap != rt)
+            {
+                quadMat.mainTexture = null;
+                snap.Release();
+                UnityEngine.Object.Destroy(snap);
+            }
+            if (rt)
+            {
+                if (cam.Bgcamstatic && cam.Bgcamstatic.targetTexture == rt) cam.Bgcamstatic.targetTexture = null;
+                if (cam.BGcam && cam.BGcam.targetTexture == rt) cam.BGcam.targetTexture = null;
+                if (cam.camobj && cam.camobj.targetTexture == rt) cam.camobj.targetTexture = null;
+                if (quadMat && quadMat.mainTexture == rt) quadMat.mainTexture = null;
+                rt.Release();
+                UnityEngine.Object.Destroy(rt);
+                rt = null;
+            }
+        }
+        var editor = ADOBase.editor;
+        if (editor && editor.gameObject.scene == targetScene)
+        {
+            ref var eLine = ref editorLineMat(editor);
+            if (eLine) UnityEngine.Object.Destroy(eLine);
+            eLine = null;
+        }
+        var lm = ADOBase.lm;
+        if (lm && lm.gameObject.scene == targetScene)
+        {
+            HoldRendererDirtyCacheModule.ReleaseHolds(levelHoldGos(lm), levelHoldMat(lm));
+            ref var hMat = ref levelHoldMat(lm);
+            if (hMat) UnityEngine.Object.Destroy(hMat);
+            hMat = null;
+        }
         var controller = ADOBase.controller;
-        if (!controller || controller.gameObject.scene != __instance.gameObject.scene) return;
+        if (!controller || controller.gameObject.scene != targetScene) return;
         ref var lineMat = ref controllerLineMat(controller);
         if (lineMat) UnityEngine.Object.Destroy(lineMat);
         lineMat = null;
         var menu = controller.pauseMenu;
         if (!menu) return;
+        if (menu.vignetteMaterial)
+        {
+            UnityEngine.Object.Destroy(menu.vignetteMaterial);
+            menu.vignetteMaterial = null;
+        }
         ref var planetsRt = ref pausePlanetsRt(menu);
         if (planetsRt)
         {

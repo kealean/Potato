@@ -26,6 +26,12 @@ public sealed class ClsAndScalingOptModule : IPotatoModule
     private static readonly ParallelOptions stripes = new() { MaxDegreeOfParallelism = 4, TaskScheduler = TaskScheduler.Default };
     private static ConditionalWeakTable<Dictionary<string, GenericDataCLS>, SearchCache> searches = new();
     private static ConditionalWeakTable<List<string>, KeyIndex> indices = new();
+    private static readonly AccessTools.FieldRef<scnCLS, TextureManager> clsTextures =
+        AccessTools.FieldRefAccess<scnCLS, TextureManager>("textureManager");
+    private static readonly AccessTools.FieldRef<scnCLS, List<string>> clsLastLoaded =
+        AccessTools.FieldRefAccess<scnCLS, List<string>>("lastTexturesLoaded");
+    private static readonly AccessTools.FieldRef<scnCLS, string> clsLevelToSelect =
+        AccessTools.FieldRefAccess<scnCLS, string>("levelToSelect");
 
     public void OnResetCaches()
     {
@@ -43,6 +49,59 @@ public sealed class ClsAndScalingOptModule : IPotatoModule
         harmony.Patch(select, transpiler: Hook(nameof(Select)));
         harmony.Patch(scale, transpiler: Hook(nameof(Schedule)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(RDString), "CharIsCJKPunctuation"), prefix: Hook(nameof(Punctuation)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(scnCLS), "LoadTexture", new[] { typeof(string), typeof(string) }),
+            prefix: Hook(nameof(LoadPortalTexture)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(CustomLevelTile), "OnDestroy", Type.EmptyTypes),
+            postfix: Hook(nameof(CleanTileBlur)));
+    }
+
+    // Vanilla checks ContainsKey(levelKey) instead of ContainsKey("portal:" + levelKey), causing redundant disk loads and evicting active textures.
+    private static bool LoadPortalTexture(scnCLS __instance, string path, string levelKey)
+    {
+        if (!RDFile.Exists(path)) return false;
+        var manager = clsTextures(__instance);
+        string key = "portal:" + levelKey;
+        if (!manager.customTextures.ContainsKey(key))
+        {
+            manager.AddTexture(key, out _, path, 512);
+            var last = clsLastLoaded(__instance);
+            last.Add(key);
+            while (last.Count > 5)
+            {
+                string oldest = last[0];
+                last.RemoveAt(0);
+                if (oldest != key) manager.UnloadTexture(oldest);
+            }
+        }
+        if (levelKey == clsLevelToSelect(__instance) && manager.customTextures.TryGetValue(key, out var entry) && entry != null)
+            __instance.portalQuad.SetTexture(entry.texture);
+        __instance.portalTransitionParticle.Stop(withChildren: true, ParticleSystemStopBehavior.StopEmitting);
+        return false;
+    }
+
+    // CustomLevelTile.OnDestroy never releases scrBlur's RenderTexture/Material or its standalone icon Texture2D.
+    private static void CleanTileBlur(CustomLevelTile __instance)
+    {
+        if (!__instance || !__instance.blur) return;
+        var blur = __instance.blur;
+        if (blur.destTexture)
+        {
+            if (__instance.image && __instance.image.texture == blur.destTexture) __instance.image.texture = null;
+            blur.destTexture.Release();
+            UnityEngine.Object.Destroy(blur.destTexture);
+            blur.destTexture = null;
+        }
+        if (blur.blurMaterial)
+        {
+            UnityEngine.Object.Destroy(blur.blurMaterial);
+            blur.blurMaterial = null;
+        }
+        if (__instance.didStartLoadingIcon && blur.texture is Texture2D icon && icon)
+        {
+            if (__instance.image && __instance.image.texture == icon) __instance.image.texture = null;
+            UnityEngine.Object.Destroy(icon);
+            blur.texture = null;
+        }
     }
 
     public static HashSet<string> SavedKeys(string[] lines) => new(lines, StringComparer.Ordinal);
