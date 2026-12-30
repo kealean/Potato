@@ -91,26 +91,26 @@ static uint32_t clear(const uint32_t *c, const int *w)
     return color;
 }
 
-INLINE i32x4 channels(uint32_t color)
-{
-    u8x16 v = (u8x16)(u32x4){ color }, none = { 0 };
-    return (i32x4)shuffle(v, none, 0, 16, 16, 16, 1, 16, 16, 16, 2, 16, 16, 16, 3, 16, 16, 16);
-}
+INLINE i16x8 words(const void *two) { u8x8 v; memcpy(&v, two, 8); return convert(v, i16x8); }
 
 static void mixed(const packer *p, const uint32_t *a, const uint32_t *b, int down, uint32_t *to)
 {
     int up = 256 - down;
     for (int x = 0; x < p->wide; x++)
     {
+        // Where the second column is not the next one it has no weight, and there is room behind the row.
         const int *at = p->columns + x * 3;
         int across = at[2], back = 256 - across;
-        uint32_t c[4] = { a[at[0]], a[at[1]], b[at[0]], b[at[1]] };
-        if (c[0] == c[1] && c[0] == c[2] && c[0] == c[3]) to[x] = c[0];
-        else if ((c[0] & c[1] & c[2] & c[3]) >> 24 != 255) to[x] = clear(c, (int[]){ back * up, across * up, back * down, across * down });
+        uint64_t c[2] = { read64(a + at[0]), read64(b + at[0]) };
+        if (c[0] == c[1] && (uint32_t)c[0] == c[0] >> 32) to[x] = (uint32_t)c[0];
+        else if ((~(c[0] & c[1]) & 0xff000000ff000000) != 0) to[x] = clear((uint32_t *)c, (int[]){ back * up, across * up, back * down, across * down });
         else
         {
-            i32x4 sum = ((channels(c[0]) * back + channels(c[1]) * across) * up + (channels(c[2]) * back + channels(c[3]) * across) * down + 32768) >> 16;
-            to[x] = (uint32_t)(sum[0] | sum[1] << 8 | sum[2] << 16) | 0xff000000;
+            // Unsigned 16 bits hold the sum of a column. The next step needs signed ones.
+            i16x8 sums = words(c) * (int16_t)up + words(c + 1) * (int16_t)down + INT16_MIN;
+            i16x8 by = (i16x8)((u32x4){ 0 } + (uint32_t)(back | across << 16));
+            i32x4 sum = (pairs(shuffle(sums, sums, 0, 4, 1, 5, 2, 6, 3, 7), by) + (257 << 15)) >> 16;
+            to[x] = ((u32x4)shuffle((u8x16)sum, (u8x16)sum, 0, 4, 8, 12, 0, 4, 8, 12, 0, 4, 8, 12, 0, 4, 8, 12))[0];
         }
     }
 }
