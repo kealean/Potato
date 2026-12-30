@@ -401,6 +401,10 @@ internal sealed partial class EditorDocument
                 }
                 token.ThrowIfCancellationRequested();
                 projected = true; playing = play; lastClock = clock;
+                // The next Play finds this program, unless it was for another speed.
+                var usual = clock;
+                usual.Apply(Facade);
+                if (play && clock.Equals(usual)) AheadState = StateId;
             }
             catch (Exception ex) { error = ex; }
         }
